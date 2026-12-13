@@ -1,0 +1,15 @@
+target/
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.idea/
+.vscode/
+
+# Copia local de la guía oficial: se enlaza, no se redistribuye
+fuentes/exam-guide-*.pdf
+fuentes/exam-guide-*.txt

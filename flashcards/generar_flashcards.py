@@ -1,0 +1,193 @@
+"""Genera flashcards.csv para Anki (separador ';', columnas: anverso;reverso;etiquetas).
+
+Uso: python flashcards/generar_flashcards.py
+Importar en Anki: Archivo > Importar > flashcards.csv (las cabeceras #separator/#tags column las detecta solo).
+Datos volátiles verificados el 2026-12-11 (ver chuletas/ y enlaces.md).
+"""
+import csv
+from pathlib import Path
+
+T = {
+    "d1": "d1_agents_workflows", "d2": "d2_applications_integration", "d3": "d3_claude_code",
+    "d4": "d4_eval_testing", "d5": "d5_model_selection", "d6": "d6_prompt_context",
+    "d7": "d7_security", "d8": "d8_tools_mcp", "ex": "examen",
+}
+
+CARDS = [
+# ---- examen
+("ex", "CCDV-F v1.1: nº de preguntas, puntuables y duración", "70 preguntas (60 puntuables + 10 no puntuables sin identificar), 120 minutos"),
+("ex", "CCDV-F v1.1: nota de corte y escala", "720 en una escala de 100 a 1000 (puntuación escalada)"),
+("ex", "CCDV-F v1.1: precio, validez y renovación", "125 USD; válida 12 meses; renovación con evaluación gratuita no supervisada en Partner Academy"),
+("ex", "CCDV-F v1.1: pesos de los 8 dominios", "Agents 17 · Applications 20 · Claude Code 8 · Eval 10 · Model Selection 12 · Prompt/Context 15 · Security 8 · Tools/MCP 10"),
+("ex", "CCDV-F: política de repetición", "Esperas de 14, 30 y 90 días tras suspensos sucesivos; máximo 4 intentos en 12 meses móviles"),
+("ex", "CCDV-F: ¿cuántas opciones hay que elegir?", "Cada pregunta indica cuántas respuestas seleccionar (una o varias)"),
+# ---- d2
+("d2", "Orden de eventos SSE de un stream de Messages", "message_start → (content_block_start → content_block_delta* → content_block_stop) por bloque → message_delta → message_stop; ping en cualquier momento"),
+("d2", "¿Dónde llega stop_reason en streaming?", "En el evento message_delta (en message_start es null)"),
+("d2", "¿Cuál es el evento terminal de un stream?", "message_stop (content_block_stop solo cierra un bloque)"),
+("d2", "Tipos de delta en streaming", "text_delta, input_json_delta, thinking_delta, signature_delta, citations_delta"),
+("d2", "¿El SDK reintenta un error que llega a mitad de stream?", "No: lanza excepción; tú decides si reintentas"),
+("d2", "Valores de stop_reason", "end_turn, max_tokens, stop_sequence, tool_use, pause_turn, refusal, model_context_window_exceeded"),
+("d2", "pause_turn: qué es y qué haces", "El bucle de server tools alcanzó su límite; reenvía la respuesta tal cual como turno assistant para continuar"),
+("d2", "refusal: código HTTP y dónde está el motivo", "HTTP 200; stop_details (category, explanation)"),
+("d2", "Error 529", "overloaded_error: reintentar con backoff; fallback de modelo si persiste"),
+("d2", "Error 429 sin retry-after y con enforced_spend_limit_reached", "Tope de gasto mensual del tier: no reintentar; subir de tier o esperar"),
+("d2", "Error 413", "request_too_large: Messages 128 MB, Batch 256 MB, Files 500 MB"),
+("d2", "Errores que NO se reintentan", "400, 401, 402, 403, 404, 413 (corregir petición/config)"),
+("d2", "¿Qué reintenta el SDK por defecto y cuántas veces?", "Conexión, timeout, 408, 409, 429, ≥500; 2 reintentos, backoff 0,5–8 s, respeta retry-after"),
+("d2", "Versión de API actual y qué elimina", "2026-10-21: temperature/top_p/top_k → 400; document en mensajes assistant → 400"),
+("d2", "¿Funciona el prefill del assistant en modelos actuales?", "No: 400 en modelos 4.6+; usa salida estructurada o instrucciones"),
+("d2", "Batch API: descuento, tamaño y caducidad", "-50 %; ≤100 000 peticiones o 256 MB; la mayoría <1 h; caduca a 24 h; resultados 29 días"),
+("d2", "Batch: ¿cómo emparejar resultados?", "Por custom_id (el orden no está garantizado)"),
+("d2", "Batch: tipos de resultado", "succeeded, errored, canceled, expired (expired no se factura)"),
+("d2", "Files API: para qué", "Subir un fichero una vez y referenciarlo por file_id en bloques document/image"),
+("d2", "Rate limits: ¿cuentan las lecturas de caché en ITPM?", "No (ITPM consciente de la caché)"),
+("d2", "Rate limits: ¿max_tokens penaliza OTPM?", "No, cuenta la salida generada"),
+("d2", "429 por ramp limit", "Subida brusca de tráfico; aumentar gradualmente (error_code ramp_limit_exceeded)"),
+("d2", "¿Los IDs como claude-opus-5-5 se mueven?", "No: desde 4.6 los IDs sin fecha son snapshots fijos"),
+("d2", "¿Dónde vive la API key en una app móvil?", "En tu backend (proxy); nunca en el cliente"),
+("d2", "Respuesta vacía con end_turn tras tools", "Has añadido texto después de los tool_result; envía solo los tool_result"),
+# ---- d1
+("d1", "Workflow vs agente", "Workflow: el código fija los pasos. Agente: el modelo decide tools y cuándo parar"),
+("d1", "5 patrones de workflow", "Prompt chaining, routing, parallelization (sectioning/voting), orchestrator-workers, evaluator-optimizer"),
+("d1", "4 criterios para justificar un agente", "Complejidad, valor, viabilidad, coste del error (recuperable)"),
+("d1", "Orchestrator-workers: cuándo", "Cuando las subtareas no se pueden prever y dependen de lo descubierto"),
+("d1", "Evaluator-optimizer: cuándo", "Hay criterios claros y la crítica iterativa mejora la salida"),
+("d1", "Tool Runner vs Claude Agent SDK", "Tool Runner: bucle del SDK anthropic sobre tus tools. Agent SDK: harness de Claude Code con tools integradas"),
+("d1", "Claude Managed Agents", "Anthropic aloja bucle y sandbox por sesión; agentes versionados; beta; tokens + 0,08 $/h de sesión running"),
+("d1", "¿Managed Agents es elegible para ZDR/HIPAA?", "No actualmente: usa Messages API con bucle propio"),
+("d1", "Bucle de tool use: condición de parada", "stop_reason == end_turn (más límite de iteraciones)"),
+("d1", "tool_result de llamadas paralelas", "Todos juntos en un único mensaje user, primero, sin texto detrás"),
+("d1", "Prompt vs hook", "El prompt pide (probabilístico); el hook garantiza (determinista)"),
+("d1", "Agent SDK: bloquear en PreToolUse", "hookSpecificOutput: hookEventName PreToolUse, permissionDecision deny, permissionDecisionReason"),
+("d1", "Hook de seguridad que falla deja pasar la acción", "Configurar fail closed: onFailure: block / on_failure=\"block\""),
+("d1", "Agent SDK Python: query() vs ClaudeSDKClient", "query: una tarea, iterador de mensajes. ClaudeSDKClient: sesión multi-turno interactiva"),
+("d1", "Agente que repite la misma tool en bucle", "is_error con mensaje accionable + límite de iteraciones/detección de repetición"),
+("d1", "Orquestador saturado por resultados de subagentes", "Aislamiento: el subagente devuelve solo un resumen"),
+("d1", "Memoria entre sesiones", "Memory tool o ficheros de notas; la API es sin estado"),
+# ---- d6
+("d6", "System prompt vs turno user", "System: rol y reglas estables del operador. User: tarea y datos variables"),
+("d6", "Nº recomendado de ejemplos multi-shot", "3–5, variados, en etiquetas <example>"),
+("d6", "Compactación vs context editing", "Compactación resume el historial; context editing borra resultados de tools/thinking antiguos"),
+("d6", "Compactación: error típico", "Guardar solo el texto: hay que reenviar response.content completo (bloques de compactación)"),
+("d6", "Criterios para sesión nueva", "Cambio de tema, contexto contaminado por intentos fallidos, compactaciones repetidas"),
+("d6", "Parámetro de salida estructurada", "output_config.format = {type: json_schema, schema}"),
+("d6", "Requisitos de esquema en salida estructurada", "additionalProperties:false; todas las propiedades en required; sin recursión ni oneOf"),
+("d6", "Salida estructurada + citations", "Incompatibles en la misma petición (400)"),
+("d6", "¿Por qué mirar stop_reason con salida estructurada?", "max_tokens trunca el JSON; refusal no da salida válida"),
+("d6", "Python: parseo con Pydantic", "client.messages.parse(..., output_format=Modelo) → parsed_output"),
+("d6", "Grounding: 3 elementos de la guía", "Responder desde los documentos, citar la fuente, decir 'no encontrado'"),
+("d6", "Citations: cómo se activan", "citations: {enabled: true} en bloques document (todos o ninguno)"),
+("d6", "Contexto completo vs RAG", "Pequeño y estable → todo en contexto + caché. Grande o cambiante → recuperación"),
+("d6", "Documentos largos: disposición", "Documentos arriba con <document>/<source>, pregunta al final"),
+("d6", "Modelos recientes y prompts muy enfáticos", "Siguen más literalmente: 'CRÍTICO/SIEMPRE' puede sobre-activar; suaviza y explica"),
+("d6", "Cerrar una brecha de regresión", "Cambio mínimo + suite completa + caso añadido al golden set"),
+# ---- d5
+("d5", "Precio Opus 5.5 / Sonnet 5.5 / Haiku 5.5 / Fable 5.2 ($/MTok in/out)", "4/20 · 2/10 · 0,10/0,50 (≤100K) · 8/40"),
+("d5", "Modelo recomendado como punto de partida", "Claude Opus 5.5"),
+("d5", "Contexto y salida máx. de los modelos actuales", "1M de contexto; 128K de salida (300K en Batch con beta)"),
+("d5", "Effort por defecto: Opus 5.5, Haiku 5.5, resto", "medium, medium, high"),
+("d5", "Niveles de effort", "low, medium, high, xhigh, max (en output_config.effort)"),
+("d5", "Thinking en Opus 5.5 y Fable 5.2", "Siempre activo (adaptive); disabled y budget_tokens → 400"),
+("d5", "display: omitted ¿ahorra tokens?", "No: oculta el texto del thinking, se factura igual"),
+("d5", "Multiplicadores de caché", "Escritura 5 min 1,25×, escritura 1 h 2×, lectura 0,1× (0,05× Opus/Sonnet 5.5; 0,025× Fable 5.2/5.1)"),
+("d5", "Caché: máximo de breakpoints", "4 explícitos (o caché automática top-level)"),
+("d5", "Caché: mínimo cacheable en Opus/Sonnet/Haiku 5.5", "512 tokens (por debajo: sin caché y sin error)"),
+("d5", "Caché: orden del prefijo", "tools → system → messages"),
+("d5", "Caché: lookback", "20 posiciones por breakpoint; escrituras solo en breakpoints"),
+("d5", "Caché: patrones de breakpoints", "Single (prefijo estable), layered (por cadencia de cambio), rolling (último mensaje cada turno)"),
+("d5", "Caché: ¿qué invalida todo?", "Cambiar definiciones de tools"),
+("d5", "Caché: invalidadores silenciosos", "Timestamps, IDs por petición, JSON desordenado, tools variables, cambiar modelo"),
+("d5", "Caché: rentable a partir de...", "1 lectura (TTL 5 min) o 2 lecturas (TTL 1 h)"),
+("d5", "Batch + caché: TTL recomendado", "1 hora"),
+("d5", "Tokenizador 4.7+", "~30 % más tokens para el mismo texto; re-mide con count_tokens"),
+("d5", "Antes de una cascada multimodelo...", "Mide el modelo capaz con effort bajo: una sola caché y menos complejidad"),
+("d5", "Métrica de coste correcta", "Coste por tarea completada, no por petición"),
+("d5", "Factor dominante = entrada repetida", "Prompt caching"),
+("d5", "Factor dominante = salida/razonamiento", "Bajar effort, acortar salida o modelo más barato"),
+# ---- d4
+("d4", "Métodos de calificación de evals", "Código (exacto/regex/esquema/tests), LLM-as-judge (rúbrica), humano (calibración)"),
+("d4", "Calibrar un LLM-judge", "Etiquetas humanas → ejecutar juez → medir acuerdo (matriz/kappa) → ajustar rúbrica → congelar → re-calibrar"),
+("d4", "Juez: buenas prácticas", "Modelo distinto, rúbrica, razonamiento antes del veredicto, salida estructurada, alternar orden en pares"),
+("d4", "Golden set", "Casos reales + límite + bugs pasados, revisados por humanos y versionados"),
+("d4", "Criterio de éxito bien escrito", "Específico y medible: 'F1 ≥ 0,85 en 10 000 casos etiquetados'"),
+("d4", "Behavioral check", "Invariante comprobado sobre la traza de acciones (p. ej. confirmación antes de reembolso)"),
+("d4", "Evals no deterministas", "Varias muestras por caso; tasas con variación"),
+("d4", "Sobreajuste en evals", "Separar desarrollo de validación/test"),
+("d4", "Evals grandes en CI: cómo abaratarlas", "Batch API (-50 %)"),
+("d4", "Modos de fallo de la guía", "Alucinación, rechazo, under-acting, pérdida de contexto, deriva de formato, inconsistencia"),
+("d4", "Under-acting", "No usa una tool disponible y necesaria; mejorar descripción e instrucción"),
+("d4", "¿Integración o modelo? Primer paso", "Mirar la petición enviada y la respuesta cruda (stop_reason, bloques, usage)"),
+("d4", "JSON truncado en un % de casos", "stop_reason max_tokens: subir límite/acortar; reintentar no sirve"),
+("d4", "Alucinación en RAG sin el pasaje recuperado", "Arreglar el retriever (causa), no solo el prompt"),
+("d4", "Texto duplicado en streaming pero correcto en consola", "Fallo de integración al acumular deltas"),
+# ---- d8
+("d8", "Campos de una tool", "name, description, input_schema (+ strict, input_examples, cache_control, defer_loading)"),
+("d8", "Qué debe tener una buena descripción de tool", "Qué hace, cuándo usarla/no, formato de parámetros con ejemplo, qué devuelve, qué hacer si falta un dato"),
+("d8", "tool_choice any/tool en Opus 5.5, Sonnet 5.5, Fable 5.2", "400: usa auto + strict + instrucción, o salida estructurada"),
+("d8", "strict: true", "Garantiza que el input de la tool valida contra el esquema (additionalProperties:false)"),
+("d8", "tool_result de error", "is_error: true + qué falló + cómo corregirlo"),
+("d8", "Response shaping", "Respuestas mínimas y accionables; paginar/filtrar; indicar truncado"),
+("d8", "Client tools vs server tools", "Client: las ejecutas tú. Server (web_search, web_fetch, code_execution…): las ejecuta Anthropic"),
+("d8", "Patrón de aprobación", "Acciones irreversibles requieren confirmación humana o política determinista antes de ejecutarse"),
+("d8", "Muchas tools y baja precisión de selección", "Tool search con defer_loading + namespaces"),
+("d8", "MCP: control de primitivas", "Tools → modelo · Resources → aplicación · Prompts → usuario"),
+("d8", "MCP: transportes estándar", "stdio (local, logs a stderr) y Streamable HTTP (remoto, OAuth)"),
+("d8", "MCP 2026-07-28: cambio clave", "Sin estado: versión y capacidades en _meta de cada petición; sin handshake initialize"),
+("d8", "MCP 2026-07-28: deprecado", "Sampling, roots y logging"),
+("d8", "MCP Python SDK 2.x: clase de servidor", "MCPServer (from mcp.server.mcpserver); en 1.x era FastMCP"),
+("d8", "MCP connector (Messages API)", "mcp_servers (url) + tools mcp_toolset, con beta mcp-client-2025-11-20"),
+("d8", "Skill vs MCP", "Skill: procedimiento/conocimiento bajo demanda. MCP: sistema externo compartido por varios hosts"),
+("d8", "Tool propia vs MCP", "Tool propia: lógica de una sola app. MCP: reutilización entre hosts con despliegue propio"),
+# ---- d3
+("d3", "Precedencia de settings", "Managed > CLI > settings.local.json > settings.json (proyecto) > ~/.claude/settings.json"),
+("d3", "¿Las listas de permisos se reemplazan entre ámbitos?", "No, se fusionan"),
+("d3", "Orden de evaluación de reglas de permisos", "deny > ask > allow"),
+("d3", "CLAUDE.md de varios niveles", "Se concatenan (raíz primero, más cercano al final); subdirectorios bajo demanda"),
+("d3", "Ubicaciones de CLAUDE.md", "Managed (sistema), ~/.claude/CLAUDE.md, ./CLAUDE.md o ./.claude/CLAUDE.md, ./CLAUDE.local.md"),
+("d3", "Imports en CLAUDE.md", "@ruta, relativos al fichero, hasta 4 saltos"),
+("d3", "Reglas por ruta", ".claude/rules/*.md con frontmatter paths:"),
+("d3", "Tamaño objetivo de CLAUDE.md", "<200 líneas"),
+("d3", "Modos de permisos", "default, acceptEdits, plan, auto, dontAsk, bypassPermissions"),
+("d3", "Modo para CI", "dontAsk: deniega todo lo que preguntaría"),
+("d3", "bypassPermissions/auto en settings de proyecto", "Se ignoran"),
+("d3", "Hooks: exit codes", "0 ok · 2 bloquear (stderr = motivo) · otro = error no bloqueante"),
+("d3", "Hooks bloqueables principales", "PreToolUse, UserPromptSubmit, Stop, SubagentStop, PreCompact"),
+("d3", "Hook para formatear tras editar", "PostToolUse con matcher Edit|Write"),
+("d3", "Skill solo invocable por el usuario", "disable-model-invocation: true"),
+("d3", "Subagente: campos obligatorios", "name y description"),
+("d3", "Plugin: manifiesto", ".claude-plugin/plugin.json; marketplace en .claude-plugin/marketplace.json"),
+("d3", "Headless: salida validada", "claude -p --output-format json --json-schema '…' → structured_output"),
+("d3", "--bare", "Sin auto-descubrir hooks/skills/MCP/CLAUDE.md; recomendado en CI; usa ANTHROPIC_API_KEY"),
+("d3", "--continue vs --resume", "--continue: última conversación. --resume <id>: sesión concreta"),
+("d3", "--append-system-prompt vs --system-prompt", "Añade vs reemplaza"),
+# ---- d7
+("d7", "Jailbreak vs inyección indirecta", "Jailbreak: adversario = usuario. Indirecta: contenido de terceros que lee Claude"),
+("d7", "Dónde va el contenido no confiable", "Solo en tool_result, JSON-encoded, con su origen"),
+("d7", "Instrucciones del operador a mitad de conversación", "Turno user posterior o system message a mitad de conversación; nunca dentro de tool_result"),
+("d7", "Harmlessness screen", "Modelo ligero (Haiku 5.5) + salida estructurada; refusal del screen = dañino"),
+("d7", "'Nunca debe poder hacerse'", "Imposición determinista: deny/hook PreToolUse fail-closed/no exponer la tool"),
+("d7", "¿bypassPermissions desactiva deny?", "No, deny aplica en todos los modos"),
+("d7", "Tipos de API key de desarrollador", "Personal, service account, workspace key (legacy); alcance workspace u organización"),
+("d7", "Clave de organización en inferencia", "Requiere cabecera anthropic-workspace-id"),
+("d7", "Admin API key", "sk-ant-admin…: gestiona la organización; no para inferencia ni en apps"),
+("d7", "Separación de entornos", "Workspaces distintos con claves, límites de gasto y rate propios"),
+("d7", "Rotación de una clave filtrada", "Deshabilitar → crear nueva → desplegar → revisar uso → borrar"),
+("d7", "Sin claves de larga duración", "Workload Identity Federation (IdP → credenciales de corta vida)"),
+("d7", "Secretos en .mcp.json", "Usar ${VAR}; nunca en claro en git"),
+("d7", "Mínimo privilegio en agentes", "Tokens de solo lectura y corta duración; separar lector de contenido no confiable y ejecutor"),
+]
+
+
+def main() -> None:
+    salida = Path(__file__).resolve().parent / "flashcards.csv"
+    with salida.open("w", encoding="utf-8", newline="") as f:
+        f.write("#separator:Semicolon\n#html:false\n#tags column:3\n")
+        w = csv.writer(f, delimiter=";", quoting=csv.QUOTE_MINIMAL, lineterminator="\n")
+        for tag, front, back in CARDS:
+            w.writerow([front, back, T[tag]])
+    print(f"{len(CARDS)} tarjetas -> {salida}")
+
+
+if __name__ == "__main__":
+    main()

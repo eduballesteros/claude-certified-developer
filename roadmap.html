@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roadmap CCDV-F</title>
+<meta name="claude:search" content="Hoja de ruta comprimible para preparar el examen Claude Certified Developer – Foundations. Cada tramo es una línea de metro de color y cada tarea una estación que se marca al terminarla, con horas, ficheros del kit y rangos de preguntas. Muestra el progreso total y por tramo, las fechas de cada tramo entre el inicio y el día del examen, el ritmo de horas al día necesario y notas de simulacros. Plan de estudio, checklist, tracker de certificación.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111418,#eef1f5);--soft:light-dark(#5b6370,#9aa3b0);--rule:light-dark(#e3e6ea,#262b33);--card:light-dark(#f6f7f9,#161a21);
+--r:#e6261f;--b:#0a5cff;--a:#ffb400;--g:#00a05a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:800;font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 8px}
+h2{font-weight:800;font-size:clamp(22px,3vw,30px);line-height:1.1;margin:0}
+p{margin:0}
+.lead{color:var(--soft);max-width:62ch}
+header .top{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-end;justify-content:space-between}
+.pct{font-weight:800;font-size:clamp(48px,8vw,88px);line-height:1}
+.pct small{font-size:16px;font-weight:600;color:var(--soft);display:block;text-align:right}
+label{font-weight:600;font-size:14px;color:var(--soft)}
+input[type=date],input[type=number]{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:2px solid var(--rule);border-radius:10px;padding:8px 10px;min-height:44px}
+input:focus-visible,button:focus-visible{outline:3px solid var(--b);outline-offset:2px}
+.ctrl{display:flex;flex-wrap:wrap;gap:16px;align-items:end;margin-top:20px}
+.ctrl div{display:grid;gap:4px}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 14px;border-radius:10px;border:2px solid var(--rule);background:transparent;color:var(--ink);cursor:pointer}
+/* mapa de metro */
+.map{margin-top:28px;display:flex;align-items:center;gap:0}
+.seg{position:relative;height:14px;border-radius:7px;background:color-mix(in srgb,var(--c) 22%,var(--bg))}
+.seg i{position:absolute;inset:0 auto 0 0;border-radius:7px;background:var(--c);transition:width .3s}
+.seg b{position:absolute;right:-11px;top:-6px;width:26px;height:26px;border-radius:50%;background:var(--bg);border:5px solid var(--c);z-index:1}
+.seg + .seg{margin-left:4px}
+.end{width:34px;height:34px;flex:none;margin-left:10px;border-radius:50%;border:6px solid var(--ink);background:var(--bg)}
+.end.on{background:var(--ink)}
+.maplab{display:flex;gap:4px;margin-top:10px;font-size:14px;color:var(--soft)}
+.maplab span{font-weight:600}
+/* semanas */
+.weeks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:clamp(24px,4vw,48px)}
+.wk{border-top:6px solid var(--c);padding-top:16px}
+.wk header{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}
+.wk .meta{color:var(--soft);font-size:14px;margin-top:2px}
+.wk .wp{font-weight:800;font-size:22px;color:var(--c)}
+ul{list-style:none;margin:18px 0 0;padding:0;position:relative}
+ul::before{content:"";position:absolute;left:15px;top:14px;bottom:14px;width:8px;border-radius:4px;background:var(--c)}
+li{position:relative;display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:12px;align-items:start;padding:8px 0}
+li input{appearance:none;margin:0;width:38px;height:38px;border-radius:50%;border:6px solid var(--c);background:var(--bg);cursor:pointer;position:relative;z-index:1}
+li input:checked{background:var(--c);box-shadow:inset 0 0 0 4px var(--bg)}
+li label{color:var(--ink);font-size:16px;font-weight:600;cursor:pointer;padding-top:6px}
+li .d{display:block;font-weight:400;color:var(--soft);font-size:14px;margin-top:2px}
+li code{font-size:13px;background:var(--card);padding:1px 5px;border-radius:5px}
+li .h{font-size:14px;color:var(--soft);padding-top:8px;white-space:nowrap}
+li.done label{text-decoration:line-through;text-decoration-thickness:2px;text-decoration-color:var(--c)}
+.gate{margin-top:14px;padding:12px 14px;border-radius:10px;background:color-mix(in srgb,var(--c) 14%,var(--bg));font-size:15px}
+.gate strong{color:var(--ink)}
+/* final */
+.final{background:var(--ink);color:var(--bg)}
+.final .soft{color:color-mix(in srgb,var(--bg) 70%,var(--ink))}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:32px;margin-top:20px}
+.final h3{margin:0 0 8px;font-size:20px}
+.final ol{margin:0;padding-left:20px}
+.final li{display:list-item;padding:3px 0}
+.sims{display:grid;gap:10px}
+.sims div{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.final input{background:transparent;color:var(--bg);border-color:color-mix(in srgb,var(--bg) 40%,var(--ink));width:110px}
+.bar{height:10px;border-radius:5px;background:color-mix(in srgb,var(--bg) 25%,var(--ink));flex:1 1 120px;position:relative;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--g)}
+.bar s{position:absolute;top:0;bottom:0;left:80%;width:2px;background:var(--bg)}
+.note{font-size:13px;color:var(--soft);margin-top:10px}
+@media(prefers-reduced-motion:reduce){.seg i{transition:none}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Roadmap CCDV-F</h1>
+      <p class="lead">Cuatro tramos repartidos entre el día de inicio y la víspera del examen, unas 45 horas. Marca cada estación al terminarla; el avance se guarda en este navegador. Todo lo que se cita está en la carpeta <code>ccdv-f-prep/</code>.</p>
+    </div>
+    <div class="pct" id="pct">0%<small id="hrs">0 de 45 h</small></div>
+  </div>
+  <div class="map" id="map" aria-hidden="true"></div>
+  <div class="maplab" id="maplab"></div>
+  <div class="ctrl">
+    <div><label for="start">Empiezo el</label><input type="date" id="start"></div>
+    <div><label for="exam">Examen</label><input type="date" id="exam"></div>
+    <div><label>Ritmo necesario</label><span id="pace" style="font-weight:800;font-size:20px;min-height:44px;display:flex;align-items:center"></span></div>
+    <button id="reset" type="button">Borrar progreso</button>
+  </div>
+</div></header>
+
+<main class="band" style="padding-top:0"><div class="wrap weeks" id="weeks"></div></main>
+
+<section class="band final"><div class="wrap">
+  <h2>Simulacros y día del examen</h2>
+  <div class="cols">
+    <div>
+      <h3>Notas de los simulacros</h3>
+      <p class="soft" style="font-size:15px;margin-bottom:12px">Aciertos sobre 60. La línea marca el 80 % (48), objetivo orientativo antes de presentarte; la nota real es escalada y no equivale a un % fijo.</p>
+      <div class="sims" id="sims"></div>
+    </div>
+    <div>
+      <h3>El día antes</h3>
+      <ol>
+        <li>Solo flashcards y las tres preguntas de muestra de la guía, con sus distractores.</li>
+        <li>Revisa <code>chuletas/modelos-y-precios.md</code> contra la página de modelos.</li>
+        <li>Prueba del sistema de OnVUE, identificación y política de reprogramación (Partner Academy).</li>
+      </ol>
+    </div>
+    <div>
+      <h3>Durante el examen</h3>
+      <ol>
+        <li>70 preguntas en 120 min: unos 100 s por pregunta.</li>
+        <li>Busca la restricción que decide: latencia, auditoría, coste, volumen o "nunca".</li>
+        <li>"Siempre / nunca / garantizar" → solución determinista (hook, permiso, esquema).</li>
+        <li>Descarta lo que trata el síntoma: reintentar, mayúsculas en el prompt, subir límites.</li>
+      </ol>
+    </div>
+  </div>
+</div></section>
+
+<script>
+{
+const W=[
+ {id:'w1',c:'var(--r)',t:'Tramo 1 · Fundamentos de la API',gate:'Pasa al tramo 2 si aciertas al menos 17 de 22 en Q019–Q040 y explicas sin mirar el orden de eventos SSE y qué errores no se reintentan.',
+  k:[['w1-1','Leer la guía oficial: dominios y preguntas de muestra','<code>fuentes/guia-examen-es.md</code> (en español) §5 y §7',.5],
+     ['w1-2','Preparar el entorno','venv con <code>labs/python/requirements.txt</code>, clave de un workspace de desarrollo con límite de gasto, importar <code>flashcards.csv</code> en Anki',.5],
+     ['w1-3','D2 · Applications and Integration: teoría','<code>dominios/d2-applications-integration.md</code> + <code>chuletas/api-parametros.md</code>',2],
+     ['w1-4','Lab 01 · llamada básica y streaming','<code>labs/python/01_basico_streaming</code> con sus retos (o <code>Lab01BasicoStreaming</code> en Java)',1.5],
+     ['w1-5','Lab 05 · Batch API','<code>labs/python/05_batch</code>: crear, sondear y emparejar por <code>custom_id</code>',1],
+     ['w1-6','Docs clave de D2','Streaming, errores y rate limits (📖 en <code>enlaces.md</code>)',1],
+     ['w1-7','Preguntas D2','Q019–Q040 en <code>preguntas/banco-preguntas.md</code> + autoevaluación del dominio',1.5],
+     ['w1-8','D5 · modelos, precios, effort y thinking','<code>chuletas/modelos-y-precios.md</code> y primera mitad de <code>dominios/d5…</code>',2]]},
+ {id:'w2',c:'var(--b)',t:'Tramo 2 · Agentes, tools y coste',gate:'Pasa al tramo 3 si sabes elegir workflow, agente, Agent SDK o Managed Agents en un escenario y colocar breakpoints de caché en capas.',
+  k:[['w2-1','D1 · Agents and Workflows: teoría','<code>dominios/d1-agents-workflows.md</code> + <em>Building effective agents</em> entero',2],
+     ['w2-2','Lab 02 · bucle completo de tool use','<code>labs/python/02_tool_use_bucle</code>: errores con <code>is_error</code>, límite de iteraciones',1.5],
+     ['w2-3','Lab 09 · Agent SDK con hooks','<code>labs/python/09_agent_sdk_hook</code> (necesita la CLI de Claude Code)',1.5],
+     ['w2-4','Preguntas D1','Q001–Q018',1],
+     ['w2-5','D8 · Tools and MCP: teoría','<code>dominios/d8-tools-mcp.md</code> + <code>chuletas/tool-use-mcp.md</code>; cambios de MCP 2026-07-28',1.5],
+     ['w2-6','Lab 06 · servidor MCP en Claude Code','<code>labs/python/06_mcp_server</code> con <code>claude mcp add</code>',1],
+     ['w2-7','Preguntas D8','Q122–Q136',1],
+     ['w2-8','D5 · prompt caching y Lab 04','<code>chuletas/prompt-caching-batch.md</code> + los 5 retos de <code>04_prompt_caching</code>',1.5],
+     ['w2-9','Preguntas D5','Q074–Q089',1]]},
+ {id:'w3',c:'var(--a)',t:'Tramo 3 · Prompting, contexto y evaluación',gate:'Pasa al tramo 4 si sabes calibrar un LLM-judge paso a paso y distinguir un fallo de integración de uno del modelo leyendo una traza.',
+  k:[['w3-1','D6 · Prompt and Context Engineering: teoría','<code>dominios/d6…</code> + <em>prompting best practices</em> y <em>citations</em>',2],
+     ['w3-2','Lab 03 · salida estructurada','<code>labs/python/03_salida_estructurada</code>: <code>messages.parse</code> + validación de negocio',1.5],
+     ['w3-3','Preguntas D6','Q090–Q106',2],
+     ['w3-4','D4 · Eval, Testing, and Debugging: teoría','<code>dominios/d4…</code> + <em>develop tests</em> (el dominio que más sube)',2],
+     ['w3-5','Lab 07 · eval con juez calibrado','<code>labs/python/07_eval_simple</code>, incluido etiquetar 10 respuestas a mano',2.5],
+     ['w3-6','Preguntas D4','Q057–Q073',1]]},
+ {id:'w4',c:'var(--g)',t:'Tramo 4 · Claude Code, seguridad y simulacros',gate:'Listo para presentarte con dos simulacros por encima del 80 % y ningún dominio por debajo del 60 %.',
+  k:[['w4-1','D3 · Claude Code: teoría','<code>dominios/d3-claude-code.md</code> + <code>chuletas/claude-code.md</code>',1.5],
+     ['w4-2','Lab 08 · hook en una sesión real','<code>labs/python/08_hook_claude_code</code>: <code>test_hook.py</code> y luego dentro de <code>claude</code>',1],
+     ['w4-3','Práctica libre en Claude Code','Crear una skill, un subagente, una rule con <code>paths</code> y un <code>claude -p --json-schema</code>',1.5],
+     ['w4-4','Preguntas D3','Q041–Q056',1],
+     ['w4-5','D7 · Security and Safety: teoría','<code>dominios/d7-security-safety.md</code> + página de jailbreaks y prompt injection',1.5],
+     ['w4-6','Preguntas D7','Q107–Q121',1.5],
+     ['w4-7','Simulacro 1, cronometrado','<code>preguntas/simulacro-1.md</code> en 100 min; corrige y apunta fallos por dominio',2],
+     ['w4-8','Repaso dirigido','<em>Trampas frecuentes</em> de los dominios con más fallos',1],
+     ['w4-9','Simulacro 2','<code>python preguntas/simulacro.py 2</code>',1]]}
+];
+const KEY='ccdvf-roadmap-v1';
+const START='2026-12-12';let S={done:{},start:START,exam:'2026-12-30',sims:['','','']};
+try{const x=JSON.parse(localStorage.getItem(KEY)||'null');if(x)S={...S,...x}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const pad=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
+const parse=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const fmt=d=>d.toLocaleDateString('es-ES',{day:'numeric',month:'short'});
+const add=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const hrs=w=>w.k.reduce((a,k)=>a+k[3],0);
+const total=W.reduce((a,w)=>a+hrs(w),0);
+const $=id=>document.getElementById(id);
+if(!S.m12){S.start=START;S.m12=1;save()}
+if(!S.exam)S.exam='2026-12-30';
+$('start').value=S.start;$('exam').value=S.exam;
+
+$('weeks').innerHTML=W.map((w,i)=>`<section class="wk" style="--c:${w.c}">
+ <header><div><h2>${w.t}</h2><div class="meta" id="${w.id}-m"></div></div><div class="wp" id="${w.id}-p"></div></header>
+ <ul>${w.k.map(k=>`<li id="li-${k[0]}"><input type="checkbox" id="${k[0]}"><label for="${k[0]}">${k[1]}<span class="d">${k[2]}</span></label><span class="h">${String(k[3]).replace('.',',')} h</span></li>`).join('')}</ul>
+ <p class="gate"><strong>Control:</strong> ${w.gate}</p></section>`).join('');
+
+$('map').innerHTML=W.map(w=>`<div class="seg" style="--c:${w.c};flex:${hrs(w)}"><i id="${w.id}-bar"></i><b></b></div>`).join('')+'<div class="end" id="endst"></div>';
+$('maplab').innerHTML=W.map(w=>`<span style="flex:${hrs(w)}">T${w.id[1]}</span>`).join('')+'<span style="width:44px;flex:none;text-align:right">Examen</span>';
+
+$('sims').innerHTML=[0,1,2].map(i=>`<div><label for="sim${i}" style="color:inherit;min-width:92px">Simulacro ${i+1}</label><input type="number" id="sim${i}" min="0" max="60" inputmode="numeric"><div class="bar"><i id="simb${i}"></i><s></s></div></div>`).join('');
+
+function render(){
+ let doneH=0;
+ const st=parse(S.start),ex=parse(S.exam);
+ // días de estudio: desde el inicio hasta dos días antes del examen (la víspera es de repaso)
+ const D=Math.max(1,Math.round((ex-st)/864e5)-1);
+ let acc=0;const cuts=W.map(w=>{const a=Math.round(acc/total*D);acc+=hrs(w);return[a,Math.max(a,Math.round(acc/total*D)-1)]});
+ W.forEach((w,i)=>{
+  let h=0;
+  w.k.forEach(k=>{const on=!!S.done[k[0]];$(k[0]).checked=on;$('li-'+k[0]).classList.toggle('done',on);if(on)h+=k[3]});
+  doneH+=h;
+  const p=Math.round(h/hrs(w)*100);
+  $(w.id+'-p').textContent=p+'%';
+  $(w.id+'-bar').style.width=p+'%';
+  const[a,b]=cuts[i];const dias=b-a+1;
+  $(w.id+'-m').textContent=`${fmt(add(st,a))} – ${fmt(add(st,b))} · ${dias} ${dias===1?'día':'días'} · ${String(hrs(w)).replace('.',',')} h`;
+ });
+ const p=Math.round(doneH/total*100);
+ $('pct').firstChild.textContent=p+'%';
+ $('hrs').textContent=`${String(doneH).replace('.',',')} de ${String(total).replace('.',',')} h`;
+ $('endst').classList.toggle('on',p===100);
+ const hoy=parse(today());const quedan=Math.max(1,Math.round((ex-(hoy>st?hoy:st))/864e5)-1);
+ $('pace').textContent=`${((total-doneH)/quedan).toFixed(1).replace('.',',')} h/día · ${quedan} días`;
+ S.sims.forEach((v,i)=>{$('sim'+i).value=v;const n=Math.max(0,Math.min(60,Number(v)||0));$('simb'+i).style.width=(n/60*100)+'%'});
+}
+document.addEventListener('change',e=>{
+ const t=e.target;
+ if(t.type==='checkbox'){S.done[t.id]=t.checked}
+ else if(t.id==='start'&&t.value){S.start=t.value}
+ else if(t.id==='exam'&&t.value){S.exam=t.value}
+ else if(t.id.startsWith('sim')){S.sims[+t.id.slice(3)]=t.value}
+ save();render();
+});
+$('reset').addEventListener('click',()=>{
+ const b=$('reset');
+ if(b.dataset.c){S={done:{},start:START,m12:1,sims:['','','']};if(!S.exam)S.exam='2026-12-30';
+$('start').value=S.start;$('exam').value=S.exam;save();render();b.textContent='Borrar progreso';delete b.dataset.c}
+ else{b.dataset.c='1';b.textContent='Pulsa otra vez para confirmar';setTimeout(()=>{b.textContent='Borrar progreso';delete b.dataset.c},4000)}
+});
+render();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+target/
+lab09-agente-cli/sandbox/
+lab09-agente-cli/auditoria.log
+lab09-agente-cli/target-settings.json
+fuera.txt
