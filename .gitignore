@@ -13,3 +13,6 @@ __pycache__/
 # Copia local de la guía oficial: se enlaza, no se redistribuye
 fuentes/exam-guide-*.pdf
 fuentes/exam-guide-*.txt
+
+# Progreso personal (solo local)
+ESTADO.md
