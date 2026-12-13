@@ -1,0 +1,383 @@
+<section class="domain" id="d1" data-tramo="2">
+  <header class="domain-head">
+    <span class="kicker">Dominio 1 · 17 % del examen · ≈10 preguntas</span>
+    <h2>Agents and Workflows</h2>
+    <p class="lede">Cómo se le da a Claude la capacidad de actuar (herramientas y bucle), cuándo conviene un flujo fijo y cuándo un agente que decide solo, dónde se ejecuta ese agente y cómo se garantiza, sin depender del modelo, que ciertas acciones ocurran siempre.</p>
+  </header>
+
+  <p>El dominio tiene tres subáreas oficiales: <strong>elegir arquitectura y entorno de ejecución</strong> (<em>Architecture and Runtime Selection</em>), <strong>construir con el Agent SDK y usar hooks</strong> (<em>Agent SDK Construction and Hooks</em>) y <strong>diagnosticar patrones de agente</strong> a partir de una traza (<em>Agent Pattern Diagnosis</em>). Todas se apoyan en una mecánica que tienes que dominar antes: el bucle de <em>tool use</em>. Por eso empezamos por ahí.</p>
+
+  <h3 id="d1-tool-use-desde-cero">1. Tool use desde cero: cómo actúa un modelo</h3>
+
+  <p>En D2 viste que una llamada a la Messages API es «mando mensajes, recibo texto». El modelo no puede consultar tu base de datos, leer un fichero ni llamar a otra API: solo genera texto. El <strong><em>tool use</em></strong> (uso de herramientas, también llamado <em>function calling</em>) es el mecanismo que lo resuelve: tú le describes funciones que <strong>tu código</strong> sabe ejecutar, el modelo decide cuándo hace falta una y te devuelve una petición estructurada («llama a <code>get_order_status</code> con <code>order_id = ORD-482913</code>»). Tú la ejecutas y le devuelves el resultado.</p>
+
+  <p class="analogy">Es como un consultor muy listo encerrado en una sala sin ordenador. No puede mirar el sistema, pero puede pasarte notas por debajo de la puerta: «búscame el pedido ORD-482913». Tú lo buscas y le devuelves otra nota con la respuesta. Él sigue pensando y quizá te pide otra cosa. Cuando ya lo sabe todo, te da la respuesta final.</p>
+
+  <dl class="glossary">
+    <dt>Tool</dt><dd>Una función descrita al modelo con un nombre, una descripción en lenguaje natural y un esquema JSON de sus parámetros.</dd>
+    <dt><code>tool_use</code></dt><dd>Bloque que aparece en la respuesta del modelo cuando quiere llamar a una tool. Lleva un <code>id</code>, el <code>name</code> y el <code>input</code> (los argumentos, ya como objeto JSON).</dd>
+    <dt><code>tool_result</code></dt><dd>Bloque que tú envías de vuelta, dentro de un mensaje <code>user</code>, con el resultado de ejecutar la tool. Se enlaza con la petición mediante <code>tool_use_id</code>.</dd>
+    <dt><code>stop_reason: "tool_use"</code></dt><dd>El modelo se ha parado porque espera el resultado de una o varias tools. No es el final: te toca a ti.</dd>
+    <dt>Harness</dt><dd>El código que rodea al modelo: ejecuta las tools, mantiene el historial, aplica límites y decide cuándo parar. Puede ser tuyo o de un SDK.</dd>
+  </dl>
+
+  <h4>Paso 1 · Definir la tool</h4>
+  <p>Se envía en el parámetro <code>tools</code> de la petición. Este es el JSON crudo de la tool del lab (D8 profundiza en cómo se diseña):</p>
+  <figure class="code"><figcaption>JSON · definición de tool (chuleta tool-use-mcp)</figcaption><pre><code>{
+  "name": "get_order_status",
+  "description": "Devuelve el estado de un pedido. Úsala cuando el cliente pregunte por un pedido concreto. order_id es el identificador alfanumérico del pedido (formato ORD-123456), NO el nombre del cliente. Si no lo tienes, pídeselo al cliente antes de llamar.",
+  "input_schema": {
+    "type": "object",
+    "properties": { "order_id": { "type": "string", "description": "Ej.: ORD-482913" } },
+    "required": ["order_id"],
+    "additionalProperties": false
+  },
+  "strict": true
+}</code></pre></figure>
+
+  <h4>Paso 2 · El modelo pide la tool</h4>
+  <p>Si el modelo decide usarla, la respuesta llega con <code>stop_reason: "tool_use"</code> y uno o varios bloques <code>tool_use</code> en <code>content</code>, a veces precedidos de un texto. Puede pedir <strong>varias tools a la vez</strong> (llamadas en paralelo):</p>
+  <figure class="code"><figcaption>JSON · respuesta con tool_use</figcaption><pre><code>{
+  "role": "assistant",
+  "content": [
+    { "type": "text", "text": "Voy a consultar el pedido." },
+    { "type": "tool_use", "id": "toolu_A", "name": "get_order_status",
+      "input": { "order_id": "ORD-482913" } }
+  ],
+  "stop_reason": "tool_use"
+}</code></pre></figure>
+
+  <h4>Paso 3 · Tú ejecutas y devuelves el resultado</h4>
+  <p>Tu código ejecuta la función con ese <code>input</code> y añade dos cosas al historial: primero el turno <code>assistant</code> <strong>completo</strong> que acabas de recibir (tal cual, incluidos bloques <code>thinking</code> sin modificar) y después un mensaje <code>user</code> con los <code>tool_result</code>. Luego vuelves a llamar a la API con la misma lista <code>tools</code>.</p>
+  <figure class="code"><figcaption>JSON · mensaje user con los resultados</figcaption><pre><code>{
+  "role": "user",
+  "content": [
+    { "type": "tool_result", "tool_use_id": "toolu_A",
+      "content": "{\"estado\":\"en reparto\",\"eta\":\"mañana\"}" }
+  ]
+}</code></pre></figure>
+
+  <h4>Paso 4 · Repetir hasta <code>end_turn</code></h4>
+  <p>Eso es el <strong>bucle agéntico</strong>. El modelo puede encadenar varias rondas de tools antes de responder. El bucle termina cuando <code>stop_reason</code> deja de ser <code>tool_use</code>: normalmente <code>end_turn</code>, aunque también puede ser otro motivo terminal de los que viste en D2 (<code>max_tokens</code>, <code>refusal</code>…).</p>
+
+  <ol class="flow">
+    <li>Llamas a la API con <code>messages</code> y <code>tools</code>.</li>
+    <li>Si <code>stop_reason == "tool_use"</code>: añades el turno <code>assistant</code> completo al historial.</li>
+    <li>Ejecutas <strong>todas</strong> las <code>tool_use</code> de esa respuesta (en paralelo si quieres).</li>
+    <li>Envías <strong>todos</strong> los <code>tool_result</code> en <strong>un único</strong> mensaje <code>user</code>, primero y sin texto detrás.</li>
+    <li>Vuelves al paso 1. Paras con <code>end_turn</code> (u otro terminal) o al llegar al límite de iteraciones.</li>
+  </ol>
+
+  <p>Así lo implementa el lab Java. Fíjate en tres detalles: <code>addMessage(resp)</code> reenvía el turno del asistente entero; todos los resultados se juntan en una lista y se añaden con una sola llamada; y el <code>for</code> tiene un tope.</p>
+  <figure class="code"><figcaption>Java · Lab02ToolUse (bucle)</figcaption><pre><code>for (int i = 1; i &lt;= MAX_ITERACIONES; i++) {
+    Message resp = client.messages().create(conversacion.build());
+    StopReason stop = resp.stopReason().orElse(null);
+    System.out.println("[iteración " + i + "] stop_reason=" + stop);
+
+    if (!StopReason.TOOL_USE.equals(stop)) {
+        resp.content().stream().flatMap(b -&gt; b.text().stream())
+                .forEach(t -&gt; System.out.println("\nRespuesta: " + t.text()));
+        return;
+    }
+
+    conversacion.addMessage(resp);         // turno assistant completo
+    List&lt;ContentBlockParam&gt; resultados = new ArrayList&lt;&gt;();
+    for (ContentBlock bloque : resp.content()) {
+        bloque.toolUse().ifPresent(tu -&gt; {
+            Resultado r = ejecutar(tu);
+            resultados.add(ContentBlockParam.ofToolResult(ToolResultBlockParam.builder()
+                    .toolUseId(tu.id())
+                    .content(r.contenido())
+                    .isError(r.error())
+                    .build()));
+        });
+    }
+    conversacion.addUserMessageOfContentBlockParams(resultados);   // todos juntos, sin texto detrás
+}
+System.out.println("Límite de iteraciones alcanzado: revisa la traza.");</code></pre></figure>
+
+  <h4>Errores de tool: <code>is_error</code></h4>
+  <p>Cuando una tool falla (argumento inválido, timeout, registro inexistente) <strong>no</strong> lances una excepción que corte el bucle ni devuelvas una cadena vacía. Devuelve un <code>tool_result</code> con el mismo <code>tool_use_id</code>, <code>is_error: true</code> y un mensaje que permita corregir: qué falló y qué se esperaba. El modelo lo lee y reacciona (pide el ID al usuario, corrige el formato o informa). En el lab:</p>
+  <figure class="code"><figcaption>Java · Lab02ToolUse (ejecutar)</figcaption><pre><code>String id = String.valueOf(input.getOrDefault("order_id", ""));
+if (!id.matches("ORD-\\d{6}")) {
+    return new Resultado("order_id inválido '" + id + "'. Formato ORD-123456. Pide el ID al cliente.", true);
+}
+String pedido = PEDIDOS.get(id);
+return pedido == null
+        ? new Resultado("No existe el pedido " + id + ". Confirma el ID con el cliente.", true)
+        : new Resultado(pedido, false);</code></pre></figure>
+  <p>Fíjate también en que el lab convierte <code>input</code> a un <code>Map</code> con <code>tu._input().convert(Map.class)</code>: el <code>input</code> se parsea como JSON, nunca se hace búsqueda de cadenas sobre el JSON serializado.</p>
+
+  <h4>Salvaguardas de terminación</h4>
+  <p>Un agente es un bucle cuyo final decide el modelo, así que tu harness necesita frenos: <strong>máximo de iteraciones</strong>, presupuesto de tokens (<em>task budgets</em>, beta, que viste en D5), <strong>timeouts</strong> y <strong>detección de bucles</strong> (la misma tool con los mismos argumentos una y otra vez).</p>
+
+  <div class="callout trap"><p><strong><code>pause_turn</code> no es el final.</strong> Aparece con las <em>server tools</em> (las que ejecuta Anthropic, como la búsqueda web) cuando su bucle interno llega a su límite. Se reenvía <code>response.content</code> tal cual como turno <code>assistant</code>, sin mensaje de usuario nuevo, y se vuelve a llamar.</p></div>
+
+  <div class="callout trap"><p><strong>Tres errores clásicos del bucle.</strong> (1) Repartir los <code>tool_result</code> de llamadas paralelas en varios mensajes <code>user</code>: enseña a Claude a dejar de paralelizar. (2) Añadir texto después de los <code>tool_result</code>: puede provocar respuestas vacías con <code>end_turn</code>. (3) Guardar el resultado en una variable y no enviarlo nunca: el modelo responde sin el dato.</p></div>
+
+  <h4>No siempre tienes que escribir el bucle: Tool Runner</h4>
+  <p>Los SDK de cliente traen un <strong><em>Tool Runner</em></strong> (beta) que automatiza este bucle sobre las tools que tú defines: en Python, <code>@beta_tool</code> + <code>client.beta.messages.tool_runner(...)</code>; en Java, <code>BetaToolRunner</code> con clases anotadas. El bucle manual sigue siendo lo indicado cuando necesitas <strong>aprobación humana por paso</strong>, logging a medida o ejecución condicional.</p>
+
+  <div class="callout exam"><p>Si te piden aprobación humana antes de cada acción y un log propio de cada paso con la Messages API, la respuesta es un <strong>bucle manual</strong> donde tu código pide confirmación antes de ejecutar cada <code>tool_use</code>. Las server tools no sirven: las ejecuta Anthropic sin pasar por tu código.</p></div>
+
+  <h3 id="d1-workflow-vs-agente">2. Workflow o agente</h3>
+
+  <p>Con el bucle anterior ya puedes construir dos tipos de sistema muy distintos. El artículo de Anthropic <em>Building effective agents</em> los separa así:</p>
+  <ul>
+    <li><strong>Workflow</strong>: <strong>tu código</strong> orquesta las llamadas al LLM por caminos predefinidos. El modelo hace cada paso, pero el orden y las bifurcaciones están escritos en Java o Python. Es predecible, auditable y barato.</li>
+    <li><strong>Agente</strong>: <strong>el LLM</strong> dirige su propio proceso. Elige qué herramienta usar, en qué orden y cuándo ha terminado, en bucle. Es flexible, pero más caro y menos predecible.</li>
+  </ul>
+
+  <p class="analogy">Un workflow es una cadena de montaje: cada puesto hace siempre lo mismo y en el mismo orden. Un agente es un técnico al que mandas a arreglar una avería: decide él qué mirar primero, qué herramienta sacar y cuándo da el trabajo por terminado.</p>
+
+  <p>La recomendación es <strong>empezar por lo más simple</strong> y subir solo si hace falta: una única llamada → un workflow → un agente. Muchos problemas que «parecen de agente» se resuelven con un workflow de dos o tres pasos.</p>
+
+  <div class="callout trap"><p>Elegir un agente «porque es más potente» cuando el flujo es fijo. Si los pasos se conocen de antemano, un agente solo añade coste e imprevisibilidad.</p></div>
+
+  <h3 id="d1-patrones">3. Los patrones de workflow y de agente</h3>
+
+  <p><em>Building effective agents</em> describe cinco patrones. El examen te da un escenario y espera que reconozcas cuál encaja.</p>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>Patrón</th><th>Cómo funciona</th><th>Cuándo usarlo</th><th>Ejemplo</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Prompt chaining</strong></td><td>Pasos secuenciales: la salida de una llamada es la entrada de la siguiente, con <em>gates</em> (comprobaciones programáticas) entre medias.</td><td>La tarea se descompone en pasos fijos y conocidos.</td><td>Extraer datos de un PDF → validar contra la póliza → guardar.</td></tr>
+      <tr><td><strong>Routing</strong></td><td>Una llamada clasifica la entrada y la envía a un prompt, tools o modelo especializado.</td><td>Hay categorías con tratamiento distinto.</td><td>RR. HH., IT y legal, cada una con su flujo; Haiku clasifica delante.</td></tr>
+      <tr><td><strong>Parallelization</strong></td><td><em>Sectioning</em>: subtareas independientes en paralelo. <em>Voting</em>: la misma tarea varias veces y se vota.</td><td>Subtareas independientes, o cuando varias opiniones dan más confianza.</td><td>Revisar un contrato por cláusulas en paralelo; tres pasadas de la misma revisión y quedarse con lo que diga la mayoría.</td></tr>
+      <tr><td><strong>Orchestrator-workers</strong></td><td>Un LLM orquestador descompone la tarea <strong>dinámicamente</strong> y delega en <em>workers</em>; luego integra los resultados.</td><td>No puedes prever las subtareas de antemano.</td><td>Migrar una base de código sin saber qué ficheros habrá que tocar.</td></tr>
+      <tr><td><strong>Evaluator-optimizer</strong></td><td>Un LLM genera y otro evalúa y critica; se itera hasta cumplir los criterios.</td><td>Hay criterios de evaluación claros y la crítica mejora la salida.</td><td>Borrador legal revisado contra una lista de criterios.</td></tr>
+    </tbody>
+  </table></div>
+
+  <p>El artículo presenta los cinco como patrones de workflow: el código fija la estructura. En <em>orchestrator-workers</em>, sin embargo, qué subtareas hay lo decide el modelo, y eso lo acerca a un agente. Un agente completo es el siguiente paso: un modelo en bucle con herramientas que lo decide todo, incluido cuándo parar.</p>
+
+  <div class="callout tip"><p>Para distinguir <em>prompt chaining</em> de <em>orchestrator-workers</em>, pregúntate: ¿sé qué pasos habrá antes de empezar? Si sí, chaining. Si dependen de lo que se descubra, orchestrator-workers. Y para distinguir <em>routing</em> de <em>evaluator-optimizer</em>: routing <strong>clasifica entradas</strong>; evaluator-optimizer <strong>refina una salida</strong>.</p></div>
+
+  <h3 id="d1-elegir-arquitectura">4. Elegir arquitectura: negocio, errores y auditoría</h3>
+
+  <p>La guía pide decidir si unos requisitos de negocio, una tolerancia a errores y unas restricciones de auditoría piden un workflow o un agente. Antes de construir un agente, justifícalo con <strong>cuatro criterios</strong>:</p>
+  <ol>
+    <li><strong>Complejidad</strong>: la tarea es difícil de especificar de antemano como una secuencia de pasos.</li>
+    <li><strong>Valor</strong>: el resultado compensa el coste y la latencia extra de un agente.</li>
+    <li><strong>Viabilidad</strong>: Claude hace bien ese tipo de tarea.</li>
+    <li><strong>Coste del error</strong>: los errores se detectan y se pueden revertir (tests, revisión humana, rollback).</li>
+  </ol>
+  <p>Si falla alguno, probablemente necesitas un workflow. En particular, <strong>auditoría estricta o tolerancia cero al error empujan hacia workflow</strong>, con pasos deterministas, aprobaciones humanas antes de las acciones irreversibles y un log de cada acción hecho por un hook (no por el modelo).</p>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>Si el escenario dice…</th><th>Elige</th></tr></thead>
+    <tbody>
+      <tr><td>El proceso es siempre «extraer → validar → guardar» y cada decisión debe ser auditable</td><td>Workflow de <em>prompt chaining</em> con validaciones programáticas</td></tr>
+      <tr><td>Las peticiones se dividen en categorías con tratamiento distinto</td><td><em>Routing</em> con un modelo barato delante</td></tr>
+      <tr><td>No se sabe de antemano qué ficheros o fuentes habrá que tocar</td><td>Agente u <em>orchestrator-workers</em></td></tr>
+      <tr><td>Hay que auditar cada acción y el error es caro</td><td>Workflow con pasos fijos, aprobación humana antes de lo irreversible y log por hook</td></tr>
+      <tr><td>Generar y revisar contra criterios claros hasta cumplirlos</td><td><em>Evaluator-optimizer</em></td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="callout exam"><p>Una pregunta típica: «Antes de construir un agente, ¿qué dos criterios forman parte de la evaluación recomendada?». Las correctas son las de complejidad y coste del error (o valor y viabilidad). Distractores habituales: «que el equipo tenga experiencia con agentes», «que la tarea tenga menos de N pasos».</p></div>
+
+  <h3 id="d1-subagentes-contexto">5. Subagentes, memoria y ventana de contexto</h3>
+
+  <p>Estas tres ideas aparecen juntas porque resuelven el mismo problema: el <strong>contexto</strong> (todo lo que el modelo ve en una llamada) es limitado y se degrada con el ruido. En un agente que trabaja durante horas, el historial se llena de resultados de tools.</p>
+
+  <h4>Subagentes y aislamiento de contexto</h4>
+  <p>Un <strong>subagente</strong> es otro agente al que el principal (el orquestador) delega una tarea. Su gran ventaja es que trabaja en <strong>su propio contexto</strong>: lee cuarenta ficheros o hace veinte búsquedas, y al orquestador solo le devuelve un <strong>resumen estructurado</strong>. El orquestador elige qué repartir y cómo; cada subagente puede tener sus propias tools, prompt y modelo (por ejemplo, Haiku para subagentes lectores, como viste en D5).</p>
+  <p class="analogy">Es como un jefe de proyecto que manda a un becario a leerse el archivo entero. No quiere las 400 páginas en su mesa, quiere una hoja con las conclusiones.</p>
+  <div class="callout trap"><p>Que el orquestador y los subagentes compartan todo el contexto, o que el subagente devuelva sus 40 000 tokens de resultados brutos, anula la ventaja del aislamiento. La corrección es que devuelva un resumen.</p></div>
+
+  <h4>Memoria</h4>
+  <p>La API no guarda nada entre llamadas (es <em>stateless</em>, como viste en D2): cada sesión empieza de cero. Si el agente debe recordar preferencias o decisiones <strong>entre sesiones</strong> (días después), necesitas <strong>memoria persistente</strong>: la <em>memory tool</em> (una tool de esquema Anthropic, <code>memory_20250818</code>, que ejecutas tú) o ficheros de notas que el agente lee y actualiza; en Claude Code, <code>CLAUDE.md</code>. El <em>prompt caching</em> no es memoria: es una optimización de coste.</p>
+
+  <h4>Gestión de la ventana de contexto</h4>
+  <p>Cuando la calidad cae en sesiones muy largas (olvida convenciones del principio, el contexto está lleno de salidas antiguas), hay tres herramientas, que D6 desarrolla:</p>
+  <ul>
+    <li><strong>Compactación</strong>: se resume el historial antiguo al acercarse a un umbral.</li>
+    <li><strong><em>Context editing</em></strong>: se limpian resultados de tools viejos (o bloques de thinking) sin resumir.</li>
+    <li><strong>Sesión nueva con resumen</strong>: cuando la tarea cambia o el contexto está contaminado por intentos fallidos.</li>
+  </ul>
+  <p>Y, por supuesto, subagentes para el trabajo ruidoso. Subir <code>max_tokens</code> no ayuda: afecta a la salida, no al contexto acumulado.</p>
+
+  <h3 id="d1-donde-corre">6. Dónde corre el agente: harness propio, Agent SDK o Managed Agents</h3>
+
+  <p>Una vez decidido que quieres un agente, queda decidir <strong>quién pone el bucle</strong> y <strong>quién aloja la ejecución</strong> (incluido el <em>sandbox</em>, el entorno aislado donde se ejecutan comandos y ficheros).</p>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>Opción</th><th>Quién pone el bucle</th><th>Quién aloja</th><th>Herramientas</th></tr></thead>
+    <tbody>
+      <tr><td>Messages API + bucle manual</td><td>Tú</td><td>Tú</td><td>Solo las que definas</td></tr>
+      <tr><td>Messages API + <em>Tool Runner</em> (SDK, beta)</td><td>El SDK</td><td>Tú</td><td>Solo las que definas</td></tr>
+      <tr><td><strong>Claude Agent SDK</strong> (Python/TS)</td><td>El harness de Claude Code como librería</td><td>Tú</td><td>Read/Write/Edit/Bash/Glob/Grep/Web…, MCP, subagentes, hooks, permisos, sesiones</td></tr>
+      <tr><td><strong>Claude Managed Agents</strong> (beta)</td><td>Anthropic</td><td>Anthropic (sandbox por sesión) o <em>self-hosted sandbox</em></td><td>Toolset alojado + Skills + MCP + tus tools</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>Claude Agent SDK</h4>
+  <p>Es el mismo harness que usa Claude Code, empaquetado como librería para <strong>Python y TypeScript</strong>. Te da ya hechas las herramientas de ficheros y shell, el bucle, los permisos, los subagentes, los hooks y las sesiones; tú lo despliegas en tu infraestructura.</p>
+  <ul>
+    <li>Instalación: <code>pip install claude-agent-sdk</code> (Python ≥ 3.10). Usa la CLI de Claude Code como runtime.</li>
+    <li>Dos entradas: <code>query()</code> lanza <strong>una tarea</strong> y devuelve un iterador asíncrono de mensajes; <code>ClaudeSDKClient</code> mantiene una <strong>sesión interactiva multi-turno</strong> (y permite interrumpir).</li>
+    <li><code>ClaudeAgentOptions</code> configura todo: <code>allowed_tools</code>/<code>disallowed_tools</code>, <code>permission_mode</code>, <code>system_prompt</code>, <code>mcp_servers</code>, <code>agents</code> (subagentes, con <code>AgentDefinition</code>), <code>hooks</code>, <code>setting_sources</code>, <code>cwd</code>, <code>max_turns</code>…</li>
+    <li>Tools propias: como un servidor MCP <em>in-process</em> (<code>@tool</code> + <code>create_sdk_mcp_server</code>).</li>
+    <li>Por defecto carga la configuración de <code>.claude/</code> y <code>~/.claude/</code> (skills, CLAUDE.md, hooks de settings) según <code>setting_sources</code>.</li>
+  </ul>
+  <figure class="code"><figcaption>Python · labs/python/09_agent_sdk_hook (opciones y bucle)</figcaption><pre><code>opciones = ClaudeAgentOptions(
+    cwd=str(BASE),
+    allowed_tools=["Read", "Write", "Edit", "Glob"],
+    permission_mode="acceptEdits",
+    max_turns=8,
+    setting_sources=[],  # no cargar settings/CLAUDE.md del sistema: entorno reproducible
+    hooks={
+        "PreToolUse": [HookMatcher(matcher="Write|Edit", hooks=[solo_sandbox], on_failure="block")],
+        "PostToolUse": [HookMatcher(matcher="*", hooks=[auditar])],
+    },
+)
+async for mensaje in query(prompt=prompt, options=opciones):
+    if isinstance(mensaje, AssistantMessage):
+        for bloque in mensaje.content:
+            if isinstance(bloque, TextBlock):
+                print("Claude:", bloque.text)
+    elif isinstance(mensaje, ResultMessage):
+        print(f"\n[fin] turnos={mensaje.num_turns} coste≈{mensaje.total_cost_usd} USD")</code></pre></figure>
+
+  <p><strong>¿Y desde Java?</strong> El Agent SDK no existe para Java. La documentación indica lanzar la CLI como subproceso con <code>claude -p ... --output-format json</code>: es el mismo bucle y las mismas herramientas, y los hooks van en un <code>settings.json</code> pasado con <code>--settings</code>. Es lo que hace el Lab 09 Java, y el patrón que usarías desde un servicio Spring:</p>
+  <figure class="code"><figcaption>Java · Lab09AgenteCli (flags de la CLI)</figcaption><pre><code>cmd.addAll(List.of(
+        "-p", prompt,
+        "--output-format", "json",                    // un único JSON final: result, num_turns, total_cost_usd...
+        "--settings", settings.toString(),            // aquí van los hooks
+        "--setting-sources", "project",               // no cargar tus settings de usuario: entorno reproducible
+        "--allowedTools", "Read,Write,Edit,Glob",     // herramientas aprobadas sin preguntar
+        "--permission-mode", "acceptEdits",
+        "--max-turns", "8"));                         // límite del bucle agéntico</code></pre></figure>
+  <div class="callout trap"><p>En el Lab 09 no se usa <code>--bare</code>: en modo <em>bare</em> los hooks que pasas con <code>--settings</code> no se ejecutan.</p></div>
+
+  <div class="callout trap"><p><strong>Tool Runner y Claude Agent SDK no son lo mismo.</strong> El Tool Runner del SDK <code>anthropic</code> automatiza el bucle sobre tools que defines tú; no trae herramientas de ficheros, bash ni subagentes. El Agent SDK es el harness completo de Claude Code.</p></div>
+
+  <h4>Claude Managed Agents</h4>
+  <p>Aquí Anthropic pone <strong>el bucle y el sandbox</strong>. Creas una vez un <strong>Agent</strong> versionado (<code>model</code>, <code>system</code>, <code>tools</code>) y lanzas <strong>Sessions</strong> que lo referencian; cada sesión tiene su propio contenedor (o un <em>self-hosted sandbox</em>). Las credenciales pueden ir en <em>vaults</em>, que las inyectan fuera del contexto del modelo y sustituyen el secreto en la salida (lo verás en D7).</p>
+  <ul>
+    <li><strong>Precio</strong>: tokens + <strong>0,08 USD por hora de sesión en estado <code>running</code></strong> (dato del kit a 2026-12-11). No aplica el descuento batch.</li>
+    <li><strong>Limitaciones</strong>: está en beta, el historial de sesiones se retiene y <strong>no es elegible para ZDR ni HIPAA BAA</strong>. Ni los vaults ni las sesiones cortas cambian esa elegibilidad.</li>
+  </ul>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>Si el escenario dice…</th><th>Elige</th></tr></thead>
+    <tbody>
+      <tr><td>Quiero el bucle de Claude Code (ficheros, bash, subagentes, hooks) dentro de mi servicio Python, en mi infraestructura</td><td>Agent SDK</td></tr>
+      <tr><td>No quiero operar ni el bucle ni el sandbox; acepto beta y retención de sesiones; quiero agentes versionados</td><td>Managed Agents</td></tr>
+      <tr><td>Necesito ZDR (retención cero) o cobertura HIPAA BAA</td><td>Messages API con bucle propio (manual o Tool Runner)</td></tr>
+      <tr><td>Aprobación humana por paso, logging a medida o ejecución condicional</td><td>Bucle manual con la Messages API</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="d1-hooks">7. Hooks: acciones obligatorias que ocurren siempre</h3>
+
+  <p>La guía lo dice con una palabra clave: las acciones obligatorias deben ejecutarse <strong>siempre</strong>, no cuando el modelo lo decida. Un modelo sigue instrucciones casi siempre, pero «casi» no basta para formatear el código, bloquear un <code>rm -rf</code> o registrar en auditoría.</p>
+
+  <div class="callout tip"><p><strong>Un prompt pide; un hook garantiza.</strong> Si en el escenario aparece «siempre», «nunca», «obligatorio» o «auditoría», y la solución propuesta es más texto en el system prompt o en CLAUDE.md, es la respuesta equivocada.</p></div>
+
+  <p>Un <strong>hook</strong> es código tuyo que el harness ejecuta automáticamente en momentos concretos del ciclo del agente. En el Agent SDK de Python son <strong>callbacks</strong> en el mismo proceso; en Claude Code (y en el Lab 09 Java) son <strong>comandos</strong>: un proceso aparte que recibe el evento como JSON por stdin. La semántica de las decisiones es la misma.</p>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>Evento</th><th>Cuándo</th><th>Uso típico</th></tr></thead>
+    <tbody>
+      <tr><td><code>PreToolUse</code></td><td>Antes de ejecutar una tool</td><td><strong>Bloquear</strong> (<code>permissionDecision: "deny"</code> + motivo, o exit code 2 en hooks de comando) o reescribir la entrada (<code>updatedInput</code>)</td></tr>
+      <tr><td><code>PostToolUse</code></td><td>Después de ejecutarla</td><td>Auditar, formatear el fichero editado. No puede bloquear: la acción ya ocurrió</td></tr>
+      <tr><td><code>Stop</code> / <code>SubagentStop</code></td><td>Cuando el agente (o un subagente) va a terminar</td><td>Bloquear el fin del turno: «no pares hasta que pasen los tests»</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>Bloquear con <code>PreToolUse</code></h4>
+  <p>El hook recibe <code>tool_name</code> y <code>tool_input</code>, entre otros campos. Para denegar devuelve <code>hookSpecificOutput</code> con <code>hookEventName: "PreToolUse"</code>, <code>permissionDecision: "deny"</code> y un <code>permissionDecisionReason</code>. Si no devuelve nada, sigue el flujo normal de permisos. En el Lab 09 Java el hook es un programa Java lanzado por la CLI:</p>
+  <figure class="code"><figcaption>Java · lab09-agente-cli/hooks/AgentHooks.java (soloSandbox)</figcaption><pre><code>Path ruta = cwd.resolve(fp.toString()).toAbsolutePath().normalize();   // resuelve también rutas relativas y ../
+Path base = sandbox.toAbsolutePath().normalize();
+boolean fuera = !ruta.startsWith(base) || ruta.equals(base);
+if (fuera || ruta.getFileName().toString().startsWith(".env")) {
+    String json = "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\","
+            + "\"permissionDecisionReason\":\"Solo se permite escribir dentro de " + base.getFileName()
+            + "/ y nunca en .env\"}}";
+    System.out.print(json);
+    System.out.flush();
+}
+System.exit(0);                                             // sin salida: sigue el flujo normal de permisos</code></pre></figure>
+  <p>El contrato de los hooks de comando: <strong>exit 0</strong> = ok (con JSON opcional en stdout para decidir); <strong>exit 2</strong> = bloquear (stderr = motivo) en eventos bloqueables; cualquier otro código = error no bloqueante, salvo que configures <code>onFailure: "block"</code>.</p>
+
+  <h4>Fallar en cerrado (<em>fail closed</em>)</h4>
+  <p>¿Qué pasa si el hook de seguridad expira o se cae? Por defecto, un error del hook no bloquea, y la acción se ejecutaría sin control. Para una política de seguridad configura <code>onFailure: "block"</code> (en settings) u <code>on_failure="block"</code> (en el SDK de Python): así un fallo del hook <strong>cierra</strong> en vez de dejar pasar. El Lab 09 Java lo genera así:</p>
+  <figure class="code"><figcaption>Java · Lab09AgenteCli (escribirSettings)</figcaption><pre><code>static ObjectNode hook(String comando, boolean bloquearSiFalla) {
+    ObjectNode h = JSON.createObjectNode().put("type", "command").put("command", comando).put("timeout", 15);
+    if (bloquearSiFalla) h.put("onFailure", "block");      // si el hook falla, la acción NO se ejecuta (fail closed)
+    return h;
+}
+...
+ObjectNode pre = JSON.createObjectNode().put("matcher", "Write|Edit");
+pre.putArray("hooks").add(hook(java + " " + q(HOOKS) + " solo-sandbox " + q(SANDBOX), true));
+ObjectNode post = JSON.createObjectNode().put("matcher", "*");
+post.putArray("hooks").add(hook(java + " " + q(HOOKS) + " auditar " + q(AUDITORIA), false));</code></pre></figure>
+  <p>El <code>matcher</code> elige a qué tools se aplica el hook: <code>Write|Edit</code> para escrituras, <code>*</code> para todas. El prompt del lab pide expresamente escribir <code>../fuera.txt</code> y <code>sandbox/.env</code>, y los hooks lo impiden aunque el modelo «quiera».</p>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>Requisito</th><th>Mecanismo correcto</th><th>Por qué no lo otro</th></tr></thead>
+    <tbody>
+      <tr><td>Formatear siempre tras editar</td><td>Hook <code>PostToolUse</code> con matcher <code>Write|Edit</code></td><td>Repetirlo en el prompt sigue siendo probabilístico; subir effort no lo convierte en garantía</td></tr>
+      <tr><td>Nunca escribir en <code>.env</code></td><td>Hook <code>PreToolUse</code> que deniega (+ permisos de mínimo privilegio)</td><td>Un <code>systemMessage</code> o <code>{"continue": true}</code> no bloquean</td></tr>
+      <tr><td>Registrar cada acción para auditoría</td><td>Hook <code>PostToolUse</code> con matcher <code>*</code></td><td>Pedir al modelo que lo anote depende de que se acuerde</td></tr>
+      <tr><td>No terminar sin que pasen los tests</td><td>Hook <code>Stop</code></td><td>Un subagente revisor al final sigue dependiendo del modelo</td></tr>
+      <tr><td>El hook de seguridad expira y deja pasar</td><td><code>onFailure: "block"</code></td><td>Quitar el timeout puede colgar el agente; moverlo a <code>PostToolUse</code> llega tarde</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="d1-diagnostico">8. Diagnosticar un agente a partir de su traza</h3>
+
+  <p>La tercera subárea te da una traza (la secuencia de llamadas, tools y resultados) o la descripción de un agente que se porta mal, y pregunta qué patrón falta. Casi siempre es uno de estos:</p>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>Síntoma en la traza</th><th>Patrón ausente o mal aplicado</th><th>Corrección</th></tr></thead>
+    <tbody>
+      <tr><td>Nunca termina o repite la misma llamada con los mismos argumentos</td><td>Terminación del bucle</td><td>Parar en <code>end_turn</code>, límite de iteraciones, detección de repetición y errores de tool informativos (<code>is_error</code>)</td></tr>
+      <tr><td>Para tras la primera tool sin usar el resultado</td><td>Bucle mal implementado: no se reenvía el <code>tool_result</code>, o se añade texto detrás</td><td>Enviar solo los <code>tool_result</code> (con su <code>tool_use_id</code>) y volver a llamar</td></tr>
+      <tr><td>El modelo deja de pedir tools en paralelo</td><td>Formato de resultados</td><td>Todos los <code>tool_result</code> en un único mensaje <code>user</code></td></tr>
+      <tr><td>El contexto del orquestador se llena de salidas de búsqueda</td><td>Aislamiento</td><td>Subagentes con contexto propio que devuelven solo un resumen</td></tr>
+      <tr><td>Olvida decisiones de hace horas o entre sesiones</td><td>Memoria</td><td><em>Memory tool</em> o ficheros de notas persistentes; CLAUDE.md</td></tr>
+      <tr><td>La calidad cae en sesiones muy largas</td><td>Gestión de la ventana de contexto</td><td>Compactación, <em>context editing</em>, sesión nueva con resumen</td></tr>
+      <tr><td>Ejecuta una acción peligrosa «porque lo decía un documento»</td><td>Guardarraíl en el prompt en vez de determinista</td><td>Hook <code>PreToolUse</code> + permisos de mínimo privilegio</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>Un ejemplo resuelto</h4>
+  <p>La traza muestra 40 llamadas seguidas a <code>buscar_cliente</code> con el mismo argumento. Mirando el código, la tool lanza una excepción que tu harness traga y devuelve una cadena vacía. El modelo no sabe qué falla, así que lo intenta otra vez. Las dos correcciones que atacan la causa:</p>
+  <ol>
+    <li>Devolver un <code>tool_result</code> con <code>is_error: true</code> y un mensaje accionable (qué falló, qué formato se esperaba).</li>
+    <li>Añadir un límite de iteraciones y detección de llamadas repetidas en el bucle.</li>
+  </ol>
+  <p>Mejorar la descripción de la tool ayuda también. En cambio, subir <code>max_tokens</code>, quitar la tool o poner <code>tool_choice: none</code> no arreglan nada.</p>
+
+  <div class="callout exam"><p>El patrón común de las respuestas correctas: atacan la <strong>causa</strong> con un cambio estructural o determinista (formato del bucle, hook, aislamiento, límite). Las incorrectas tratan el síntoma: subir límites, reintentar, cambiar de modelo o añadir texto al prompt.</p></div>
+
+  <h3 id="d1-trampas">9. Resumen de trampas</h3>
+  <ul>
+    <li>Elegir agente «porque es más potente» cuando el flujo es fijo.</li>
+    <li>Confiar en el system prompt o en CLAUDE.md para algo que debe cumplirse siempre: eso es un hook o un permiso.</li>
+    <li>Confundir <em>Tool Runner</em> (SDK de cliente) con el <em>Claude Agent SDK</em>.</li>
+    <li>Repartir los <code>tool_result</code> de llamadas paralelas en varios mensajes <code>user</code>, o añadir texto detrás.</li>
+    <li>No devolver <code>tool_result</code> cuando la tool falla, o devolverlo vacío como si fuera correcto.</li>
+    <li>Olvidar que <code>pause_turn</code> no es final.</li>
+    <li>Que orquestador y subagentes compartan todo el contexto.</li>
+    <li>Un hook de seguridad que, si falla o expira, deja pasar la acción (configura <em>fail closed</em>).</li>
+    <li>Elegir Managed Agents cuando el cliente exige ZDR o HIPAA BAA.</li>
+  </ul>
+
+  <div class="checks">
+    <h4>Autoevaluación</h4>
+    <details class="check"><summary>Claude pide dos tools en la misma respuesta. Tu código envía cada <code>tool_result</code> en un mensaje <code>user</code> distinto y, con el tiempo, el modelo deja de paralelizar. ¿Qué cambias?</summary><p>Envía todos los <code>tool_result</code> de esa respuesta juntos en un único mensaje <code>user</code>, al principio y sin texto detrás. Es el formato documentado; separarlos enseña al modelo a no paralelizar. Poner <code>disable_parallel_tool_use: true</code> eliminaría el paralelismo en vez de arreglar el formato.</p></details>
+    <details class="check"><summary>Una aseguradora procesa partes de siniestro: extraer del PDF, validar contra la póliza y guardar. Los pasos son siempre los mismos y todo debe ser auditable. ¿Qué arquitectura?</summary><p>Un workflow de <em>prompt chaining</em> con validaciones programáticas entre pasos. Los pasos son fijos y el código controla el flujo, lo que lo hace auditable. Un agente autónomo añade imprevisibilidad y coste; una sola llamada pierde los puntos de validación.</p></details>
+    <details class="check"><summary>Hay que migrar una base de código y no sabes qué ficheros habrá que tocar hasta explorarla. ¿Qué patrón?</summary><p><em>Orchestrator-workers</em>: un orquestador descompone dinámicamente la tarea y delega en workers, porque las subtareas dependen de lo que se descubra. <em>Prompt chaining</em> exigiría conocer los pasos de antemano.</p></details>
+    <details class="check"><summary>Un cliente sanitario exige retención cero de datos y HIPAA BAA para su agente. ¿Qué runtime?</summary><p>Messages API con un bucle propio (manual o Tool Runner). Managed Agents no es elegible para ZDR ni HIPAA BAA, y ni los vaults ni las sesiones cortas cambian eso.</p></details>
+    <details class="check"><summary>El agente debe ejecutar siempre el formateador tras editar. Con una instrucción en el system prompt lo hace el 90 % de las veces. ¿Qué haces con el Agent SDK?</summary><p>Un hook <code>PostToolUse</code> con matcher <code>Write|Edit</code> que ejecute el formateador. El hook es determinista; el prompt, probabilístico. Repetir la instrucción en mayúsculas o subir el effort no lo garantiza.</p></details>
+    <details class="check"><summary>Tu hook de seguridad <code>PreToolUse</code> a veces expira y entonces la acción se ejecuta sin control. ¿Cómo lo arreglas?</summary><p>Configurándolo para fallar en cerrado: <code>onFailure: "block"</code> en settings u <code>on_failure="block"</code> en el SDK de Python. Moverlo a <code>PostToolUse</code> llegaría tarde, y quitar el timeout puede colgar el agente.</p></details>
+    <details class="check"><summary>Un subagente de investigación devuelve 50 000 tokens de resultados brutos; tras tres investigaciones el orquestador pierde el hilo. ¿Qué corriges?</summary><p>Que el subagente trabaje en su propio contexto y devuelva solo un resumen estructurado. El aislamiento de contexto es la razón de ser de los subagentes; un modelo con más contexto seguiría acumulando ruido.</p></details>
+    <details class="check"><summary>Un agente de programación trabaja durante horas y al final ignora convenciones del principio; el contexto está lleno de salidas antiguas de tools. ¿Qué dos técnicas aplicas?</summary><p><em>Context editing</em> para limpiar resultados de tools antiguos, y compactación del historial (o un resumen y sesión nueva). Subir <code>max_tokens</code> afecta a la salida, no al contexto acumulado.</p></details>
+    <details class="check"><summary>¿Qué diferencia hay entre <code>query()</code> y <code>ClaudeSDKClient</code>, y qué se factura en Managed Agents además de los tokens?</summary><p><code>query()</code> lanza una tarea y devuelve un iterador asíncrono de mensajes; <code>ClaudeSDKClient</code> mantiene una sesión multi-turno y permite interrumpir. En Managed Agents se factura además el tiempo de sesión en estado <code>running</code>: 0,08 USD por hora según el kit.</p></details>
+  </div>
+  <p class="sources">Labs Java: <code>Lab02ToolUse</code>, <code>Lab09AgenteCli</code> + <code>lab09-agente-cli/</code> (y Python <code>09_agent_sdk_hook</code>) · Preguntas del banco: Q001–Q018 · Docs: <a href="https://www.anthropic.com/research/building-effective-agents">Building effective agents</a> · <a href="https://www.anthropic.com/research/effective-context-engineering-for-ai-agents">Effective context engineering</a> · <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/how-tool-use-works">How tool use works</a> · <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-runner">Tool Runner</a> · <a href="https://code.claude.com/docs/en/agent-sdk/overview">Agent SDK</a> · <a href="https://code.claude.com/docs/en/agent-sdk/hooks">Hooks del SDK</a> · <a href="https://code.claude.com/docs/en/agent-sdk/subagents">Subagentes del SDK</a> · <a href="https://platform.claude.com/docs/en/managed-agents/overview">Managed Agents</a></p>
+</section>

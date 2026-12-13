@@ -1,0 +1,392 @@
+<section class="domain" id="d8" data-tramo="2">
+  <header class="domain-head">
+    <span class="kicker">Dominio 8 · 10 % del examen · ≈6 preguntas</span>
+    <h2>Tools and MCP</h2>
+    <p class="lede">Cómo se diseña una tool para que Claude la llame bien y aproveche su respuesta, cómo se construye y conecta un servidor MCP, y cómo se elige entre tools integradas, tools propias, Skills y MCP.</p>
+  </header>
+
+  <p>En D1 aprendiste la mecánica del <em>tool use</em>: defines tools, el modelo responde con <code>tool_use</code>, tú ejecutas y devuelves <code>tool_result</code>, y repites hasta <code>end_turn</code>. Este dominio va de la <strong>calidad</strong> de esas tools y de cómo se reutilizan entre aplicaciones. Tiene tres subáreas oficiales: <strong>diseño de tools y de su respuesta</strong> (<em>Tool Design and Response Shaping</em>), <strong>desarrollo e integración de servidores MCP</strong> (<em>MCP Server Development and Integration</em>) y <strong>elección del mecanismo</strong> (<em>Capability Mechanism Selection</em>).</p>
+
+  <h3 id="d8-anatomia-tool">1. Anatomía de una tool: nombre, esquema y opciones</h3>
+
+  <p>Una tool es un objeto JSON con tres campos obligatorios:</p>
+  <dl class="glossary">
+    <dt><code>name</code></dt><dd>Identificador que el modelo usará al llamarla. Debe cumplir <code>^[a-zA-Z0-9_-]{1,64}$</code>: letras, dígitos, guion y guion bajo, hasta 64 caracteres.</dd>
+    <dt><code>description</code></dt><dd>Texto en lenguaje natural que explica qué hace, cuándo usarla y cómo rellenar los parámetros. Es lo más importante de la tool (sección 2).</dd>
+    <dt><code>input_schema</code></dt><dd>Un <strong>JSON Schema</strong> que describe los parámetros de entrada.</dd>
+  </dl>
+
+  <p><strong>JSON Schema</strong> es un estándar para describir la forma de un JSON: qué propiedades tiene un objeto, de qué tipo es cada una, cuáles son obligatorias. Si vienes de Java, piensa en la firma de un método más su Javadoc, escritos en JSON: <code>"type": "object"</code>, un mapa <code>properties</code> con el tipo y la descripción de cada parámetro, y una lista <code>required</code>.</p>
+
+  <figure class="code"><figcaption>JSON · tool bien definida (chuleta tool-use-mcp)</figcaption><pre><code>{
+  "name": "get_order_status",
+  "description": "Devuelve el estado de un pedido. Úsala cuando el cliente pregunte por un pedido concreto. order_id es el identificador alfanumérico del pedido (formato ORD-123456), NO el nombre del cliente. Si no lo tienes, pídeselo al cliente antes de llamar.",
+  "input_schema": {
+    "type": "object",
+    "properties": { "order_id": { "type": "string", "description": "Ej.: ORD-482913" } },
+    "required": ["order_id"],
+    "additionalProperties": false
+  },
+  "strict": true
+}</code></pre></figure>
+
+  <p>En Java, con el SDK <code>anthropic-java</code>, la misma tool se construye con builders:</p>
+  <figure class="code"><figcaption>Java · Lab02ToolUse (toolPedido)</figcaption><pre><code>static Tool toolPedido() {
+    return Tool.builder()
+            .name("get_order_status")
+            .description("Devuelve el estado de un pedido. order_id tiene formato ORD-123456 (ORD- y 6 dígitos), "
+                    + "NO es el nombre del cliente. Si el cliente no ha dado el ID, pídeselo antes de llamar.")
+            .inputSchema(Tool.InputSchema.builder()
+                    .properties(Tool.InputSchema.Properties.builder()
+                            .putAdditionalProperty("order_id", JsonValue.from(Map.of(
+                                    "type", "string", "description", "Ej.: ORD-482913")))
+                            .build())
+                    .required(List.of("order_id"))
+                    .build())
+            .build();
+}</code></pre></figure>
+
+  <h4>Campos opcionales</h4>
+  <ul>
+    <li><code>strict: true</code>, junto con <code>additionalProperties: false</code> en el esquema: garantiza que los argumentos que genera el modelo <strong>siempre validan</strong> contra el esquema (tipos y campos obligatorios).</li>
+    <li><code>input_examples</code>: ejemplos de entrada.</li>
+    <li><code>cache_control</code>: para meter las tools en la caché (D5).</li>
+    <li><code>defer_loading</code>: la definición no se carga hasta que la <em>tool search</em> la encuentra (sección 5).</li>
+    <li><code>eager_input_streaming</code>: streaming de inputs grandes.</li>
+  </ul>
+
+  <div class="callout trap"><p><code>strict</code> garantiza que el <strong>formato</strong> sea válido, no que el <strong>valor</strong> tenga sentido. Un nombre de cliente es un <code>string</code> válido para <code>order_id</code>. Para eso está la descripción.</p></div>
+
+  <h3 id="d8-descripciones">2. Descripciones que provocan la llamada correcta</h3>
+
+  <p>El modelo decide <em>si</em> llama a una tool y <em>con qué argumentos</em> leyendo su nombre, su descripción y su esquema. No ve tu código. Por eso <strong>la descripción es el prompt de la tool</strong>. Una buena descripción dice:</p>
+  <ul>
+    <li>qué hace;</li>
+    <li>cuándo usarla y cuándo no;</li>
+    <li>qué significa cada parámetro y en qué formato va, con un ejemplo;</li>
+    <li>qué devuelve;</li>
+    <li>qué hacer si falta un dato («pide el ID al usuario»).</li>
+  </ul>
+
+  <p class="analogy">Es como el cartel de un botón en una máquina industrial. Si pone solo «Pedido», el operario pulsará cualquier cosa. Si pone «Introduzca el número de pedido (ORD-123456), no el nombre del cliente; si no lo tiene, pregúntelo», casi nadie se equivocará.</p>
+
+  <h4>La pregunta de muestra 3 de la guía</h4>
+  <p>Un agente de pedidos tiene <code>get_order_status</code> con un único parámetro obligatorio, <code>order_id</code>. La descripción dice solo <em>«Looks up an order»</em>. El modelo la llama a menudo con el <strong>nombre</strong> del cliente, recibe un error y responde que el pedido no existe. ¿Qué lo corrige de forma más fiable?</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Opción</th><th>Veredicto</th></tr></thead>
+    <tbody>
+      <tr><td>A. Instrucción en el system prompt: usar siempre identificadores y disculparse si falla</td><td>❌ Más débil que una guía pegada a la propia tool</td></tr>
+      <tr><td>B. Reescribir la descripción (<code>order_id</code> es el identificador alfanumérico, no un nombre; ejemplo; pedirlo si falta) y devolver un error estructurado con el formato esperado</td><td>✅ Ataca la causa: la ambigüedad está en la descripción</td></tr>
+      <tr><td>C. Forzar la llamada con <code>tool_choice</code> en cada turno</td><td>❌ No cambia el argumento que pasa el modelo (y en Opus 5.5 da 400)</td></tr>
+      <tr><td>D. Añadir <code>get_order_status_by_name</code></td><td>❌ Amplía la superficie, puede devolver el pedido de otra persona con nombres ambiguos y tapa el caso de que falte el ID</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="callout exam"><p>Si el modelo llama mal a una tool, la respuesta casi siempre es <strong>mejorar la descripción y el esquema</strong> y devolver errores estructurados. Meter la regla en el system prompt es la trampa: es menos eficaz que la descripción de la propia tool.</p></div>
+
+  <h4>Nombres</h4>
+  <p>Usa nombres claros y que no se solapen. Si hay muchas tools, agrúpalas por espacios de nombres: <code>crm_buscar_cliente</code>, <code>crm_crear_nota</code>. Dos tools con nombres y descripciones parecidas confunden al modelo.</p>
+
+  <h3 id="d8-respuestas">3. Dar forma a la respuesta y manejar errores</h3>
+
+  <p>Lo que devuelve la tool entra en el contexto del modelo y se paga como tokens de entrada en cada llamada siguiente. La regla: <strong>mínimo y accionable</strong>.</p>
+  <ul>
+    <li>Solo los campos relevantes, con IDs legibles.</li>
+    <li>Paginar o truncar <strong>indicándolo</strong>: «mostrando 20 de 3 120; usa <code>page</code>».</li>
+    <li>Nada de volcados de 50 KB. Si una tool de logs devuelve 20 000 líneas, filtra, pagina o resume <strong>dentro de la tool</strong>. Confiar en una ventana grande añade coste y ruido; comprimir en base64 sigue ocupando tokens y el modelo no puede usarlo mejor; devolver solo «OK» pierde la información.</li>
+  </ul>
+
+  <p>El servidor MCP del Lab 06 lo hace así: devuelve solo las unidades por almacén.</p>
+  <figure class="code"><figcaption>Java · Lab06McpServer (consultarStock)</figcaption><pre><code>if (!SKU.matcher(sku).matches()) {
+    return error("SKU inválido '" + sku + "'. Formato esperado: ABC-123.");
+}
+if (almacen != null &amp;&amp; !ALMACENES.containsKey(almacen)) {
+    return error("Almacén desconocido '" + almacen + "'. Válidos: " + String.join(", ", ALMACENES.keySet()) + ".");
+}
+// Respuesta mínima y accionable: solo unidades por almacén
+StringBuilder json = new StringBuilder("{\"sku\":\"" + sku + "\",\"unidades\":{");</code></pre></figure>
+
+  <h4>Errores</h4>
+  <p>Un error es información para el modelo. Devuelve un <code>tool_result</code> con el mismo <code>tool_use_id</code>, <code>is_error: true</code> y un mensaje que diga <strong>qué falló, qué se esperaba (formato o ejemplo) y cómo corregirlo</strong>: «order_id debe tener el formato ORD-123456; recibí 'Juan Pérez'». Así el modelo se recupera (pide el dato, corrige el formato) o informa al usuario.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Mal</th><th>Por qué</th></tr></thead>
+    <tbody>
+      <tr><td>No devolver nada para la llamada fallida</td><td>Rompe el bucle: cada <code>tool_use</code> necesita su <code>tool_result</code></td></tr>
+      <tr><td>Lanzar una excepción y cortar la conversación</td><td>Pierdes la posibilidad de recuperación</td></tr>
+      <tr><td>Devolver un resultado vacío como si fuera correcto</td><td>El modelo asume que no hay datos</td></tr>
+      <tr><td>Un mensaje opaco («error 500»)</td><td>El modelo no sabe qué cambiar</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>Formato del mensaje de resultados</h4>
+  <ul>
+    <li>Los <code>tool_result</code> van <strong>primero</strong> en el mensaje <code>user</code>, <strong>todos juntos</strong> y sin texto detrás (D1).</li>
+    <li>El contenido no confiable (emails, páginas web) va dentro del <code>tool_result</code>, idealmente codificado como JSON y etiquetado con su origen. Lo verás en D7 (inyección de prompts).</li>
+  </ul>
+
+  <h3 id="d8-donde-se-ejecuta">4. Dónde se ejecuta una tool y el patrón de aprobación</h3>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>Tipo</th><th>Quién la ejecuta</th><th>Ejemplos</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Client tools</strong> propias</td><td>Tú, en tu código</td><td><code>get_order_status</code>, cualquier función de tu backend</td></tr>
+      <tr><td><strong>Client tools</strong> con esquema de Anthropic</td><td>Tú (Anthropic define el esquema, tu entorno lo ejecuta)</td><td><code>bash_20250124</code>, <code>text_editor_20250728</code>, <code>memory_20250818</code>, <code>computer_toolset_20260801</code></td></tr>
+      <tr><td><strong>Server tools</strong></td><td>Anthropic, en sus servidores</td><td><code>web_search_20260318</code>, <code>web_fetch_20260318</code>, <code>code_execution_20260521</code>, <code>tool_search_tool_regex_20251119</code> / <code>_bm25_</code>, MCP connector, advisor</td></tr>
+    </tbody>
+  </table></div>
+  <p>Con las server tools, los resultados llegan en la misma respuesta y no tienes que devolver <code>tool_result</code>. Si su bucle interno llega al límite de iteraciones, la respuesta trae <code>stop_reason: "pause_turn"</code>: reenvías el contenido tal cual y continúas. Algunos datos del kit: <code>web_search</code> cuesta 10 $ por 1 000 búsquedas más tokens, y <code>web_fetch</code> solo puede abrir URLs que ya aparecen en la conversación.</p>
+
+  <div class="callout tip"><p>Si necesitas búsqueda web actualizada con citas, usa la server tool <code>web_search</code>. No construyas una tool propia que haga scraping: más código, más mantenimiento y más riesgos.</p></div>
+
+  <h4>Patrón de aprobación</h4>
+  <p>Para acciones <strong>irreversibles</strong> (pagos, borrados, envíos), la tool no ejecuta directamente. Devuelve una <strong>propuesta</strong>; tu aplicación pide confirmación humana (o una política determinista o un hook decide) y solo entonces se ejecuta. Si se deniega, el modelo recibe un <code>tool_result</code> con un error claro. En Claude Code, esto se hace con reglas de permisos <code>ask</code>/<code>deny</code> y hooks <code>PreToolUse</code> (D1 y D3).</p>
+  <div class="callout trap"><p>Pedir en el system prompt que «no use nunca» <code>borrar_cliente</code> es probabilístico. Si de verdad no debe usarse nunca, no la expongas; si debe usarse con control, aplica el patrón de aprobación.</p></div>
+
+  <h3 id="d8-conjunto-tools">5. tool_choice y diseño del conjunto de tools</h3>
+
+  <h4><code>tool_choice</code></h4>
+  <p>Controla si el modelo puede, debe o no debe usar tools:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Valor</th><th>Efecto</th><th>Notas</th></tr></thead>
+    <tbody>
+      <tr><td><code>{"type":"auto"}</code></td><td>El modelo decide (por defecto)</td><td>Con <code>disable_parallel_tool_use: true</code>, como máximo una llamada por turno</td></tr>
+      <tr><td><code>{"type":"none"}</code></td><td>No usa tools</td><td></td></tr>
+      <tr><td><code>{"type":"any"}</code></td><td>Debe usar alguna</td><td><strong>400 en Opus 5.5, Sonnet 5.5 y Fable 5.2/5.1</strong></td></tr>
+      <tr><td><code>{"type":"tool","name":"x"}</code></td><td>Debe usar <code>x</code></td><td><strong>400 en esos mismos modelos</strong></td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout new"><p>En los modelos actuales (Opus 5.5, Sonnet 5.5 y Fable 5.2/5.1), forzar una tool con <code>any</code> o <code>tool</code> devuelve un error 400. La alternativa es <code>auto</code> + una instrucción clara + <code>strict</code>, o salida estructurada (<code>output_config.format</code>, que verás en D6). Mucho material antiguo usa <code>tool_choice</code> forzado para obtener JSON: en estos modelos ya no vale.</p></div>
+  <p>Otro detalle útil para D5: cambiar <code>tool_choice</code> invalida la caché de <code>system</code> y <code>messages</code> (no la de <code>tools</code>).</p>
+
+  <h4>Coste y rendimiento del conjunto</h4>
+  <p>Las definiciones de tools son tokens de entrada en <strong>cada</strong> llamada, y además se añade un system prompt de tool use (286 tokens en Opus 5.5 con <code>auto</code>/<code>none</code>). Con decenas o cientos de tools, sube el coste y <strong>cae la precisión</strong> al elegir la correcta. Qué ayuda:</p>
+  <ul>
+    <li><strong><em>Tool search</em></strong> con <code>defer_loading</code>: solo se cargan las definiciones relevantes para cada petición.</li>
+    <li><strong>Espacios de nombres</strong> y descripciones que delimiten cuándo usar cada tool.</li>
+    <li>Repartir las tools entre <strong>subagentes especializados</strong> (D1).</li>
+  </ul>
+  <p>Lo que no ayuda: juntar todo en una tool genérica con un parámetro <code>accion</code> libre (pierdes esquema y claridad), quitar descripciones para ahorrar tokens o forzar <code>tool_choice</code> (no sabes de antemano cuál toca, y da 400).</p>
+
+  <h3 id="d8-mcp-que-es">6. MCP desde cero: qué problema resuelve</h3>
+
+  <p>Imagina que tu empresa quiere que Claude consulte el CRM desde tres sitios: Claude Code, una app web y un agente hecho con el Agent SDK. Con tools propias tendrías que escribir (y mantener) la misma integración tres veces, cada una con su autenticación. El <strong>Model Context Protocol (MCP)</strong> es un protocolo abierto que lo resuelve: el dueño del CRM escribe <strong>un servidor MCP</strong> y cualquier aplicación compatible se conecta a él.</p>
+
+  <p class="analogy">Es como USB. Antes cada impresora traía su cable y su driver para cada ordenador. Con un estándar, el fabricante hace un único conector y funciona en cualquier equipo que lo hable.</p>
+
+  <dl class="glossary">
+    <dt>Host</dt><dd>La aplicación LLM: Claude Code, Claude Desktop o tu propia app.</dd>
+    <dt>Cliente MCP</dt><dd>El conector que vive dentro del host. Hay uno por cada servidor al que se conecta.</dd>
+    <dt>Servidor MCP</dt><dd>El programa que expone capacidades (tools, resources, prompts) de un sistema: una base de datos, un SaaS, una API interna.</dd>
+    <dt>JSON-RPC 2.0</dt><dd>El formato de los mensajes entre cliente y servidor: peticiones y respuestas JSON con un método, parámetros e ID.</dd>
+  </dl>
+
+  <ol class="flow">
+    <li>El host arranca o se conecta a un servidor MCP a través de su cliente MCP.</li>
+    <li>El cliente descubre qué tools, resources y prompts ofrece el servidor.</li>
+    <li>El host pasa las tools al modelo como tools normales.</li>
+    <li>Cuando el modelo pide una, el cliente la invoca en el servidor por JSON-RPC y devuelve el resultado al modelo.</li>
+  </ol>
+
+  <h3 id="d8-mcp-primitivas">7. Primitivas: tools, resources y prompts</h3>
+
+  <p>Un servidor MCP expone tres tipos de capacidad. Lo que más pregunta el examen es <strong>quién controla cada una</strong>:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Primitiva</th><th>Qué es</th><th>Quién la controla</th><th>En Claude Code</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Tools</strong></td><td>Funciones invocables</td><td><strong>El modelo</strong> decide llamarlas</td><td>Aparecen como <code>mcp__&lt;servidor&gt;__&lt;tool&gt;</code></td></tr>
+      <tr><td><strong>Resources</strong></td><td>Datos o contexto identificados por URI (<code>file://</code>, <code>docs://manual/{seccion}</code>)</td><td><strong>La aplicación o el usuario</strong> los selecciona</td><td>Con @-menciones</td></tr>
+      <tr><td><strong>Prompts</strong></td><td>Plantillas de mensajes o flujos</td><td><strong>El usuario</strong> los invoca</td><td>Comandos <code>/mcp__servidor__prompt</code></td></tr>
+    </tbody>
+  </table></div>
+  <p>Hay además una primitiva del lado del <strong>cliente</strong>: <strong>elicitation</strong>, con la que el servidor pide información al usuario.</p>
+  <div class="callout trap"><p>Confundir quién controla cada primitiva. Regla mnemotécnica: tools → <strong>modelo</strong>, resources → <strong>aplicación</strong>, prompts → <strong>usuario</strong>. El servidor las expone, pero no decide cuándo se usan.</p></div>
+
+  <h4>Un servidor real: el Lab 06</h4>
+  <p>El servidor <code>inventario</code> del lab expone las tres primitivas con el SDK oficial de MCP para Java (<code>io.modelcontextprotocol.sdk:mcp</code>). La tool lleva su JSON Schema y un manejador; los errores de negocio se devuelven como resultado con <code>isError</code>, igual que en la Messages API:</p>
+  <figure class="code"><figcaption>Java · Lab06McpServer (tool)</figcaption><pre><code>static CallToolResult error(String texto) {
+    // Error de negocio: se devuelve como resultado con isError=true para que el modelo pueda corregirse
+    return CallToolResult.builder().content(List.of(new TextContent(texto))).isError(true).build();
+}
+...
+var tool = McpServerFeatures.SyncToolSpecification.builder()
+        .tool(Tool.builder("consultar_stock", ESQUEMA_STOCK)
+                .description("Devuelve las unidades disponibles de un SKU, por almacén. "
+                        + "Si el SKU no tiene formato válido, devuelve un error que explica el formato esperado.")
+                .build())
+        .callHandler((exchange, request) -&gt; consultarStock(request.arguments()))
+        .build();</code></pre></figure>
+  <p>Los resources se identifican por URI; con una <em>resource template</em> la URI lleva un parámetro (<code>inventario://almacen/{codigo}</code>). El prompt declara sus argumentos:</p>
+  <figure class="code"><figcaption>Java · Lab06McpServer (resource template, prompt y arranque)</figcaption><pre><code>var detalleAlmacen = new McpServerFeatures.SyncResourceTemplateSpecification(
+        ResourceTemplate.builder("inventario://almacen/{codigo}", "detalle_almacen")
+                .description("Ficha de un almacén concreto (resource template)")
+                .mimeType("text/plain")
+                .build(),
+        (exchange, request) -&gt; { ... });
+
+var informe = new McpServerFeatures.SyncPromptSpecification(
+        Prompt.builder("informe_roturas")
+                .description("Plantilla para pedir un informe de roturas de stock de un almacén")
+                .arguments(List.of(PromptArgument.builder("almacen")
+                        .description("Código de almacén (MAD, VLC, SEV)").required(true).build()))
+                .build(),
+        (exchange, request) -&gt; { ... });
+
+McpSyncServer server = McpServer.sync(transport)
+        .serverInfo("inventario", "1.0.0")
+        .instructions("Servidor de inventario de ejemplo: stock por SKU, almacenes y un prompt de informe.")
+        .capabilities(ServerCapabilities.builder().tools(false).resources(false, false).prompts(false).build())
+        .build();
+server.addTool(tool);
+server.addResource(almacenes);
+server.addResourceTemplate(detalleAlmacen);
+server.addPrompt(informe);</code></pre></figure>
+
+  <p>El examen usa Python, así que conviene ver también el equivalente del lab de Python, mucho más corto gracias a los decoradores:</p>
+  <figure class="code"><figcaption>Python · labs/python/06_mcp_server/server.py (extracto)</figcaption><pre><code>from mcp.server.mcpserver import MCPServer
+
+mcp = MCPServer(
+    "inventario",
+    instructions="Servidor de inventario de ejemplo: stock por SKU, almacenes y un prompt de informe.",
+)
+
+@mcp.tool()
+def consultar_stock(sku: str, almacen: str | None = None) -&gt; dict:
+    """Devuelve las unidades disponibles de un SKU. ..."""
+    if not re.fullmatch(r"[A-Z]{3}-\d{3}", sku):
+        # En MCP, una excepción en la tool se devuelve al cliente como resultado con isError
+        raise ValueError(f"SKU inválido '{sku}'. Formato esperado: ABC-123.")
+    ...
+
+@mcp.resource("inventario://almacenes", mime_type="application/json")
+def listar_almacenes() -&gt; str: ...
+
+@mcp.prompt()
+def informe_roturas(almacen: str) -&gt; str: ...
+
+if __name__ == "__main__":
+    mcp.run()  # transporte stdio por defecto; mcp.run(transport="streamable-http") para HTTP</code></pre></figure>
+
+  <h3 id="d8-mcp-transportes">8. Transportes y autorización</h3>
+
+  <p>El transporte es el canal por el que viajan los mensajes JSON-RPC. Hay dos estándar:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th></th><th><strong>stdio</strong></th><th><strong>Streamable HTTP</strong></th></tr></thead>
+    <tbody>
+      <tr><td>Cómo funciona</td><td>El cliente lanza el servidor como <strong>subproceso local</strong>; JSON-RPC por stdin/stdout</td><td>Un único endpoint HTTP; cada mensaje es un POST; la respuesta es JSON o un stream SSE por petición</td></tr>
+      <tr><td>Cuándo</td><td>Herramienta local de un usuario, en su máquina</td><td>Servidor <strong>remoto o compartido</strong> por muchos usuarios y hosts</td></tr>
+      <tr><td>Credenciales</td><td>Salen del entorno (variables de entorno)</td><td>Marco de autorización basado en <strong>OAuth 2.1</strong></td></tr>
+    </tbody>
+  </table></div>
+  <p>El antiguo transporte HTTP+SSE está obsoleto.</p>
+
+  <div class="callout trap"><p><strong>Con stdio, stdout es el canal del protocolo.</strong> Un <code>System.out.println</code> o un <code>print()</code> de log mete texto que no es JSON-RPC y corrompe la comunicación: el servidor funciona a mano, pero el cliente no conecta o recibe mensajes corruptos. Los logs, siempre a stderr. Así lo hace el lab:</p></div>
+  <figure class="code"><figcaption>Java · Lab06McpServer (log)</figcaption><pre><code>static void log(String msg) {
+    System.err.println("[inventario] " + msg);          // stderr: stdout es del protocolo
+}</code></pre></figure>
+
+  <h4>Seguridad</h4>
+  <ul>
+    <li>Consentimiento del usuario antes de invocar tools.</li>
+    <li>Las descripciones y anotaciones de servidores no confiables se tratan como no confiables.</li>
+    <li>Mínimo privilegio en los tokens de acceso.</li>
+    <li>Usar stdio para un servidor que deben compartir muchos usuarios remotos es un error de diseño: eso es HTTP con OAuth.</li>
+  </ul>
+
+  <h3 id="d8-mcp-2026">9. Cambios de la revisión MCP 2026-07-28</h3>
+
+  <div class="callout new"><p><strong>MCP pasa a ser sin estado.</strong> Cada petición lleva la versión del protocolo y las capacidades del cliente en <code>_meta</code> (<code>io.modelcontextprotocol/protocolVersion</code>, <code>io.modelcontextprotocol/clientCapabilities</code>). Ya no hay una sesión ligada a la conexión creada con el handshake <code>initialize</code>/<code>initialized</code>; ese handshake se mantiene solo por compatibilidad: los clientes detectan servidores de versiones anteriores y hacen <em>fallback</em>.</p></div>
+  <p>Mucho material (tutoriales, cursos, incluso respuestas de modelos entrenados antes) describe el handshake <code>initialize</code> como obligatorio. Para el examen, la revisión vigente es la 2026-07-28. Sigue usando JSON-RPC 2.0.</p>
+
+  <div class="callout new"><p><strong>Primitivas de cliente deprecadas.</strong> En 2026-07-28, <em>sampling</em>, <em>roots</em> y <em>logging</em> están deprecados. De las primitivas de cliente queda <em>elicitation</em>.</p></div>
+
+  <div class="callout new"><p><strong>SDK de Python renombrado.</strong> El paquete <code>mcp</code> va por la 2.3.0 (según el kit). En <code>mcp</code> 2.x, <code>FastMCP</code> pasó a llamarse <code>MCPServer</code>: <code>from mcp.server.mcpserver import MCPServer</code>. Los tutoriales de 1.x usan <code>from mcp.server.fastmcp import FastMCP</code>.</p></div>
+
+  <h3 id="d8-mcp-integrar">10. Conectar un servidor MCP: Claude Code, Messages API y Agent SDK</h3>
+
+  <h4>En Claude Code</h4>
+  <figure class="code"><figcaption>Bash · chuleta tool-use-mcp y Lab 06</figcaption><pre><code>claude mcp add --transport http github https://api.githubcopilot.com/mcp/ --header "Authorization: Bearer $TOKEN"
+claude mcp add --transport stdio inventario --env DB_URL=$DB_URL -- python server.py
+claude mcp add --scope project ...    # escribe .mcp.json (se commitea; cada usuario lo aprueba)
+claude mcp list | get &lt;n&gt; | remove &lt;n&gt;    ·   /mcp en sesión (OAuth, estado)
+
+# Lab 06 Java (ruta ABSOLUTA al jar)
+mvn -q package
+claude mcp add inventario -- java -cp "$(pwd)/target/ccdvf-labs.jar" dev.ccdvf.Lab06McpServer</code></pre></figure>
+  <p>Todo lo que va después de <code>--</code> es el comando que lanza el servidor stdio. Dentro de la sesión, <code>/mcp</code> muestra el estado; las tools se llaman <code>mcp__inventario__consultar_stock</code>, el resource se menciona con <code>@inventario:inventario://almacenes</code> y el prompt se lanza con <code>/mcp__inventario__informe_roturas VLC</code>.</p>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>Scope</th><th>Dónde se guarda</th><th>Para qué</th></tr></thead>
+    <tbody>
+      <tr><td><code>local</code> (por defecto)</td><td><code>~/.claude.json</code>, privado</td><td>Solo tú, en este proyecto</td></tr>
+      <tr><td><code>project</code></td><td><code>.mcp.json</code> en el repo (se commitea; cada usuario lo aprueba)</td><td>Compartirlo con el equipo</td></tr>
+      <tr><td><code>user</code></td><td>Tu configuración de usuario</td><td>Tú, en todos tus proyectos</td></tr>
+    </tbody>
+  </table></div>
+  <p>Precedencia si un servidor está en varios scopes: <strong>local &gt; project &gt; user</strong>.</p>
+  <div class="callout trap"><p>Nunca escribas el token en un <code>.mcp.json</code> commiteado. Usa expansión de variables, <code>${VAR}</code> o <code>${VAR:-defecto}</code>, y que cada uno defina la variable en su entorno. CLAUDE.md no configura servidores MCP.</p></div>
+
+  <h4>Desde la Messages API: MCP connector</h4>
+  <p>Si quieres que Claude use un servidor MCP <strong>remoto</strong> sin escribir tu propio cliente MCP, usa el <strong>MCP connector</strong> (beta). Hacen falta <strong>las dos mitades</strong>: <code>mcp_servers</code> con la URL y un <code>mcp_toolset</code> en <code>tools</code> que lo referencie, con la cabecera beta <code>mcp-client-2025-11-20</code>:</p>
+  <figure class="code"><figcaption>Python · chuleta tool-use-mcp</figcaption><pre><code>client.beta.messages.create(model="claude-opus-5-5", max_tokens=4096, betas=["mcp-client-2025-11-20"],
+    mcp_servers=[{"type": "url", "url": "https://mcp.ejemplo.com/mcp", "name": "crm", "authorization_token": token}],
+    tools=[{"type": "mcp_toolset", "mcp_server_name": "crm"}], messages=[...])</code></pre></figure>
+  <p>El connector trabaja con servidores remotos por URL, no con servidores stdio locales. Poner la URL en el system prompt o usar <code>web_fetch</code> contra el servidor no sirve: el modelo no habla MCP por sí mismo.</p>
+
+  <h4>Desde el Agent SDK</h4>
+  <p>Con la opción <code>mcp_servers</code> de <code>ClaudeAgentOptions</code>: servidores externos o <em>in-process</em> creados con <code>create_sdk_mcp_server</code> (D1).</p>
+
+  <h3 id="d8-elegir-mecanismo">11. Elegir mecanismo: tool integrada, tool propia, Skill o MCP</h3>
+
+  <p>La guía pide justificar la elección con tres criterios: <strong>dónde tiene que vivir</strong> la capacidad, <strong>quién la mantiene</strong> y <strong>cómo la descubre e invoca</strong> Claude.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Mecanismo</th><th>Úsalo cuando</th><th>Quién lo mantiene / dónde vive</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Tool integrada</strong> (server tool o de esquema Anthropic)</td><td>La capacidad ya existe: búsqueda web, ejecutar código, bash, editar ficheros</td><td>Anthropic (o tu entorno ejecuta el esquema estándar)</td></tr>
+      <tr><td><strong>Tool propia</strong> (<em>function calling</em>)</td><td>Lógica específica de <strong>una</strong> aplicación, llamada desde tu código</td><td>Tu equipo, dentro de la app</td></tr>
+      <tr><td><strong>Servidor MCP</strong></td><td>Acceso a un sistema externo (BD, SaaS, API interna) que <strong>varios clientes o hosts</strong> deben reutilizar, con su propio ciclo de despliegue y auth</td><td>El dueño del sistema; desplegado aparte (stdio local o HTTP remoto)</td></tr>
+      <tr><td><strong>Skill</strong></td><td>Conocimiento procedimental, instrucciones y scripts que Claude carga <strong>bajo demanda</strong></td><td>Carpeta con <code>SKILL.md</code>; versionada en repo, plugin o API de Skills</td></tr>
+    </tbody>
+  </table></div>
+
+  <p>Las Skills usan <strong>divulgación progresiva</strong>: hasta que hacen falta, Claude solo ve su nombre y su descripción; cuando la tarea encaja, carga el resto (instrucciones, plantillas, scripts). Por eso no ocupan contexto en cada conversación. D3 explica cómo se escriben.</p>
+  <div class="callout trap"><p>Una Skill no ejecuta código «en el servidor de Anthropic» por sí misma ni es un mecanismo de acceso autenticado a sistemas externos. Es instrucciones y recursos que el agente carga y usa con sus herramientas. Y meter credenciales en una Skill es un error.</p></div>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>Escenario</th><th>Mecanismo</th></tr></thead>
+    <tbody>
+      <tr><td>Tres equipos con hosts distintos (Claude Code, app web, agente SDK) consultan el CRM con auth por usuario</td><td>Servidor MCP remoto, Streamable HTTP + OAuth</td></tr>
+      <tr><td>Una función de cálculo de tarifas que solo usa tu app de reservas en una llamada</td><td>Tool propia (MCP añadiría despliegue y mantenimiento innecesarios)</td></tr>
+      <tr><td>Que Claude siga el «procedimiento de alta de cliente» con plantillas y un script, solo cuando toque</td><td>Skill</td></tr>
+      <tr><td>Búsqueda web actualizada con citas</td><td>Server tool <code>web_search</code></td></tr>
+      <tr><td>Lectura del inventario desde varios clientes</td><td>MCP</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="d8-trampas">12. Resumen de trampas</h3>
+  <ul>
+    <li>Meter en el system prompt lo que debería estar en la descripción de la tool.</li>
+    <li>Devolver errores como excepción sin <code>tool_result</code> (rompe el bucle) o con mensajes opacos.</li>
+    <li>Usar <code>tool_choice</code> forzado (<code>any</code>/<code>tool</code>) en los modelos que lo rechazan con 400.</li>
+    <li>Confundir quién controla cada primitiva MCP.</li>
+    <li>Escribir logs por stdout en un servidor stdio.</li>
+    <li>Usar stdio para un servidor que comparten muchos usuarios remotos.</li>
+    <li>Credenciales hard-codeadas en un <code>.mcp.json</code> commiteado.</li>
+    <li>Configurar el MCP connector con solo una de sus dos mitades.</li>
+    <li>Creer que el handshake <code>initialize</code> sigue siendo obligatorio en la revisión 2026-07-28, o seguir un tutorial de <code>FastMCP</code> con <code>mcp</code> 2.x.</li>
+    <li>Pensar que una Skill es un mecanismo de acceso a sistemas externos.</li>
+  </ul>
+
+  <div class="checks">
+    <h4>Autoevaluación</h4>
+    <details class="check"><summary>Un agente llama a <code>get_order_status</code> con el nombre del cliente cuando el usuario no da el número de pedido. La descripción es «Obtiene el estado de un pedido». ¿Qué cambio es el más eficaz?</summary><p>Reescribir la descripción: formato de <code>order_id</code> con un ejemplo, que pida el ID si falta, y devolver un error estructurado si llega un valor inválido. Una regla en el system prompt es menos eficaz; forzar <code>tool_choice</code> no arregla el argumento y da 400 en Opus 5.5; una tool «por nombre» no resuelve la ambigüedad.</p></details>
+    <details class="check"><summary>Una tool externa falla por timeout. ¿Cómo se devuelve al modelo?</summary><p>Con un <code>tool_result</code> con el mismo <code>tool_use_id</code>, <code>is_error: true</code> y un mensaje claro de qué falló y qué puede intentar. No devolver nada rompe el bucle, y un resultado vacío haría creer al modelo que no hay datos.</p></details>
+    <details class="check"><summary>Un agente tiene 250 tools y la precisión al elegir cae, además del coste. ¿Qué dos medidas ayudan?</summary><p><em>Tool search</em> con <code>defer_loading</code> para cargar solo las definiciones relevantes, y nombres con espacio de nombres y descripciones que delimiten cuándo usar cada una. Una tool genérica con un parámetro libre o quitar descripciones empeoran la selección.</p></details>
+    <details class="check"><summary>¿Qué configuras para que los argumentos de una tool cumplan siempre su esquema?</summary><p><code>strict: true</code> en la definición, con <code>additionalProperties: false</code> en el esquema. <code>tool_choice: any</code> fuerza el uso, no la validez (y da 400 en Opus 5.5).</p></details>
+    <details class="check"><summary>Tu servidor MCP stdio funciona a mano, pero Claude Code no conecta y recibe mensajes corruptos. El servidor imprime logs con <code>print()</code>. ¿Qué pasa?</summary><p>En stdio, stdout es el canal JSON-RPC; cualquier texto extra rompe el protocolo. Los logs deben ir a stderr. No tiene nada que ver con OAuth, que es para HTTP.</p></details>
+    <details class="check"><summary>Un tutorial dice que todo cliente MCP debe empezar con <code>initialize</code>/<code>initialized</code>. ¿Qué dice la revisión 2026-07-28?</summary><p>El protocolo es sin estado: la versión y las capacidades viajan en <code>_meta</code> de cada petición, y el handshake se mantiene solo por compatibilidad con servidores antiguos. Además, sampling, roots y logging están deprecados. Sigue usando JSON-RPC 2.0.</p></details>
+    <details class="check"><summary>Quieres compartir un servidor MCP con tu equipo en Claude Code, versionado en el repo, sin meter el token en git. ¿Cómo?</summary><p>Añádelo con scope <code>project</code> (escribe <code>.mcp.json</code>) usando <code>${VAR}</code> para el token, que cada uno define en su entorno. Cada usuario aprueba el servidor la primera vez.</p></details>
+    <details class="check"><summary>Desde la Messages API quieres usar las tools de un servidor MCP remoto sin escribir un cliente MCP. ¿Qué necesitas?</summary><p>El MCP connector: <code>mcp_servers</code> con la URL del servidor y un <code>mcp_toolset</code> en <code>tools</code> que lo referencie, con la beta <code>mcp-client-2025-11-20</code>. Hacen falta las dos partes.</p></details>
+    <details class="check"><summary>El equipo quiere que Claude siga el procedimiento de alta de cliente (pasos, plantillas y un script) solo cuando se trate de un alta. ¿Skill, MCP o system prompt?</summary><p>Una Skill con <code>SKILL.md</code>, plantillas y el script como ficheros de apoyo. Por la divulgación progresiva, solo el nombre y la descripción están en contexto hasta que se usa. En el system prompt se cargaría siempre; un prompt MCP no empaqueta conocimiento procedimental con scripts.</p></details>
+  </div>
+  <p class="sources">Lab Java: <code>Lab06McpServer</code> (y Python <code>06_mcp_server</code>); el diseño de tools también en <code>Lab02ToolUse</code> · Preguntas del banco: Q122–Q136 · Docs: <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools">Define tools</a> · <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls">Handle tool calls</a> · <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool">Tool search</a> · <a href="https://www.anthropic.com/research/writing-tools-for-agents">Writing tools for agents</a> · <a href="https://modelcontextprotocol.io/specification/latest">Especificación MCP</a> · <a href="https://modelcontextprotocol.io/specification/2026-07-28/basic/transports">Transportes</a> · <a href="https://code.claude.com/docs/en/mcp">MCP en Claude Code</a> · <a href="https://platform.claude.com/docs/en/agents-and-tools/mcp-connector">MCP connector</a> · <a href="https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview">Agent Skills</a></p>
+</section>

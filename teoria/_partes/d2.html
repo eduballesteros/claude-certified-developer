@@ -1,0 +1,437 @@
+<section class="domain" id="d2" data-tramo="1">
+  <header class="domain-head">
+    <span class="kicker">Dominio 2 · 20 % del examen · ≈12 preguntas</span>
+    <h2>Applications and Integration</h2>
+    <p class="lede">Cómo habla tu código con Claude: la petición, la respuesta, el streaming, los errores y los límites. Es el dominio con más peso del examen y la base de todos los demás, así que empezamos desde cero.</p>
+  </header>
+
+  <h3 id="d2-que-es-la-api">1. Qué es una llamada a la API de Claude</h3>
+  <p>Claude es un modelo de lenguaje que se ejecuta en los servidores de Anthropic. Tu programa no lo descarga ni lo ejecuta: le manda una <strong>petición HTTP</strong> con un texto y recibe otra con la respuesta del modelo. Esa interfaz es la <em>Messages API</em>, y casi todo lo que vas a construir (chats, clasificadores, agentes) acaba en llamadas a un único endpoint:</p>
+  <p><code>POST https://api.anthropic.com/v1/messages</code></p>
+  <p class="analogy">Es como llamar a un servicio REST de tu empresa que, en vez de devolver un registro de base de datos, devuelve un texto escrito por el modelo. Mandas un JSON, recibes un JSON. Lo nuevo es que el contenido de la respuesta no es determinista ni lo programa nadie.</p>
+  <p>En la práctica no construyes el HTTP a mano: usas un SDK oficial (en Java, <code>anthropic-java</code>; el examen pone ejemplos en Python y TypeScript). El SDK añade las cabeceras, serializa el JSON, reintenta errores transitorios y te da clases tipadas. Pero el examen pregunta por lo que viaja por debajo, así que conviene conocer las dos capas.</p>
+  <p>Las cuatro subáreas oficiales del dominio son: <em>Messages API Mechanics</em> (la mecánica de la API), <em>Application Boundary and Surface Behavior</em> (qué cruza la frontera de tu aplicación), <em>Configuration and SDLC Integration</em> (configuración y ciclo de desarrollo) e <em>Integration Resilience</em> (integración robusta frente a errores).</p>
+
+  <h3 id="d2-peticion">2. Anatomía de una petición</h3>
+  <p>Esta es una petición mínima en HTTP crudo:</p>
+  <figure class="code"><figcaption>HTTP · petición mínima a la Messages API</figcaption><pre><code>POST https://api.anthropic.com/v1/messages
+x-api-key: $ANTHROPIC_API_KEY
+anthropic-version: 2026-10-21
+content-type: application/json
+
+{
+  "model": "claude-opus-5-5",
+  "max_tokens": 1024,
+  "system": "Eres un tutor conciso. Responde en español en 3 frases como máximo.",
+  "messages": [
+    {"role": "user", "content": "¿Qué diferencia hay entre un workflow y un agente?"}
+  ]
+}</code></pre></figure>
+
+  <h4>Las cabeceras</h4>
+  <dl class="glossary">
+    <dt><code>x-api-key</code></dt><dd>Tu clave de API. Alternativa: <code>Authorization: Bearer &lt;clave o token&gt;</code>. Se usa una de las dos, no ambas.</dd>
+    <dt><code>anthropic-version</code></dt><dd>Versión del contrato de la API. La actual es <code>2026-10-21</code>. Fija qué parámetros existen y cómo se comportan.</dd>
+    <dt><code>content-type</code></dt><dd><code>application/json</code>. El SDK pone las tres cabeceras por ti.</dd>
+  </dl>
+
+  <h4>Los cuatro campos que debes dominar</h4>
+  <dl class="glossary">
+    <dt><code>model</code></dt><dd>Qué modelo responde, por ejemplo <code>claude-opus-5-5</code>. Es un identificador fijo (lo verás en la sección 12).</dd>
+    <dt><code>max_tokens</code></dt><dd>Tope <strong>duro</strong> de tokens de salida. El modelo no lo ve: si lo alcanza, la respuesta se corta donde esté. Es obligatorio.</dd>
+    <dt><code>system</code></dt><dd>Opcional. Instrucciones del operador (tú, el que construye la app): rol, tono, reglas. Va en el nivel superior de la petición, <strong>no</strong> como un mensaje dentro de <code>messages</code>. Puede ser un string o una lista de bloques de texto (necesario para marcar caché con <code>cache_control</code>).</dd>
+    <dt><code>messages</code></dt><dd>La conversación: una lista de turnos que alternan <code>user</code> y <code>assistant</code>. El contenido de cada turno puede ser un string o una lista de <em>bloques de contenido</em>.</dd>
+  </dl>
+
+  <h4>Bloques de contenido</h4>
+  <p>Un mensaje no tiene por qué ser solo texto. Su <code>content</code> puede ser una lista de bloques tipados: <code>text</code>, <code>image</code>, <code>document</code> (PDF o texto, en base64, por URL o por <code>file_id</code>), <code>tool_use</code> y <code>tool_result</code> (para herramientas), <code>thinking</code> (razonamiento del modelo) y <code>search_result</code>. Los irás viendo a lo largo del curso.</p>
+
+  <h4>Otros parámetros que conviene reconocer</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Parámetro</th><th>Para qué sirve</th></tr></thead>
+    <tbody>
+      <tr><td><code>stop_sequences</code></td><td>Lista de cadenas; si el modelo genera una, para y el <code>stop_reason</code> es <code>stop_sequence</code>.</td></tr>
+      <tr><td><code>stream</code></td><td><code>true</code> para recibir la respuesta en trozos por SSE (sección 5).</td></tr>
+      <tr><td><code>tools</code>, <code>tool_choice</code></td><td>Herramientas que Claude puede pedir que ejecutes (dominio 8).</td></tr>
+      <tr><td><code>thinking</code></td><td><code>{"type":"adaptive"}</code> u omitirlo. Configura el razonamiento previo (sección 10 y dominio 5).</td></tr>
+      <tr><td><code>output_config</code></td><td><code>effort</code> (<code>low</code>…<code>max</code>), <code>format</code> (salida estructurada con JSON Schema) y <code>task_budget</code> (beta).</td></tr>
+      <tr><td><code>metadata.user_id</code></td><td>Identificador <strong>opaco</strong> del usuario final, para trazabilidad y abuso. Nunca PII (datos personales).</td></tr>
+      <tr><td><code>cache_control</code> (nivel superior)</td><td>Activa la caché automática (dominio 5).</td></tr>
+      <tr><td><code>inference_geo</code></td><td><code>"global"</code> (por defecto) o <code>"us"</code>, que cuesta ×1,1.</td></tr>
+      <tr><td><code>speed</code></td><td><code>"fast"</code>: <em>fast mode</em> en los modelos que lo soportan.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>La misma llamada en Java</h4>
+  <p>Así lo hace el primer lab. Fíjate en que la clave se lee del entorno con <code>fromEnv()</code> y nunca aparece en el código:</p>
+  <figure class="code"><figcaption>Java · Lab01BasicoStreaming</figcaption><pre><code>AnthropicClient client = AnthropicOkHttpClient.fromEnv();
+
+MessageCreateParams params = MessageCreateParams.builder()
+        .model(MODEL)                       // "claude-opus-5-5"
+        .maxTokens(1024L)
+        .system("Eres un tutor conciso. Responde en español en 3 frases como máximo.")
+        .addUserMessage("¿Qué diferencia hay entre un workflow y un agente?")
+        .outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.LOW).build())
+        .build();
+
+Message msg = client.messages().create(params);</code></pre></figure>
+
+  <div class="callout new"><p>Desde la API <code>2026-10-21</code> también existen los <em>system messages a mitad de conversación</em>: un turno <code>{"role":"system"}</code> dentro de <code>messages</code>. Sirve para que el operador añada instrucciones en mitad del diálogo sin romper la caché del prefijo. Está disponible en Opus 5.5, Sonnet 5.5, Haiku 5.5 y Fable, entre otros. El <code>system</code> del nivel superior sigue siendo el sitio normal para las instrucciones fijas.</p></div>
+
+  <h3 id="d2-tokens-sin-estado">3. Tokens y una API sin estado</h3>
+  <h4>Qué es un token</h4>
+  <p>El modelo no lee caracteres ni palabras, sino <strong>tokens</strong>: trozos de texto (una palabra corta, parte de una palabra larga, un signo de puntuación). Todo se mide en tokens: lo que mandas (<em>input tokens</em>), lo que genera (<em>output tokens</em>), lo que pagas y los límites de uso. El dominio 5 entra en detalle; de momento basta con saber que el precio se da en dólares por millón de tokens (MTok) y que la salida es bastante más cara que la entrada.</p>
+  <p>Para saber cuántos tokens ocupa una petición antes de enviarla existe <code>POST /v1/messages/count_tokens</code>, que acepta el mismo cuerpo que <code>/v1/messages</code>. Es gratuito y tiene su propio límite de uso.</p>
+
+  <h4>La API no recuerda nada</h4>
+  <p>Esto sorprende a casi todo el mundo: la Messages API es <strong><em>stateless</em></strong> (sin estado). Cada petición es independiente. Si quieres que Claude «recuerde» lo que se dijo antes, <strong>tu aplicación guarda el historial y lo reenvía entero</strong> en cada llamada.</p>
+  <p class="analogy">Es como hablar con alguien que tiene amnesia total entre frase y frase: cada vez que le hablas, le das el guion completo de la conversación hasta ese momento, y él responde a la última línea.</p>
+  <figure class="code"><figcaption>JSON · tercer turno de un chat: el historial viaja completo</figcaption><pre><code>"messages": [
+  {"role": "user",      "content": "¿Qué es un token?"},
+  {"role": "assistant", "content": "Un token es un trozo de texto..."},
+  {"role": "user",      "content": "¿Y cuántos caben en la ventana de contexto?"}
+]</code></pre></figure>
+  <p>Consecuencias prácticas:</p>
+  <ul>
+    <li>Cada turno cuesta más que el anterior, porque reenvías todo. Por eso existe el <em>prompt caching</em> (dominio 5): para no pagar a precio completo un prefijo que ya mandaste.</li>
+    <li>La conversación tiene que caber en la ventana de contexto del modelo.</li>
+    <li>El estado (quién es el usuario, qué ha pasado) es responsabilidad de tu backend.</li>
+  </ul>
+  <div class="callout tip"><p>Si necesitas estado en el servidor, hay alternativas: los <em>message threads</em> (beta) o Claude Managed Agents. Pero la Messages API básica es siempre sin estado, y el examen lo da por sabido.</p></div>
+
+  <h3 id="d2-respuesta">4. La respuesta: bloques, <code>usage</code> y <code>stop_reason</code></h3>
+  <p>Una respuesta correcta llega con HTTP 200 y un cuerpo así:</p>
+  <figure class="code"><figcaption>JSON · respuesta de la Messages API</figcaption><pre><code>{ "id": "msg_…", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+  "content": [
+    {"type": "thinking", …},
+    {"type": "text", "text": "…"},
+    {"type": "tool_use", "id": "toolu_…", "name": "…", "input": {…}}
+  ],
+  "stop_reason": "end_turn", "stop_sequence": null, "stop_details": null,
+  "usage": { "input_tokens": 50, "cache_creation_input_tokens": 0,
+             "cache_read_input_tokens": 9800, "output_tokens": 300 } }</code></pre></figure>
+
+  <h4><code>content</code>: una lista, no un string</h4>
+  <p>La respuesta del modelo es una lista de bloques. Puede traer un bloque <code>thinking</code>, uno o varios <code>text</code> y bloques <code>tool_use</code>. Para obtener el texto, recorres la lista y te quedas con los bloques de tipo <code>text</code>. No asumas que el texto está en <code>content[0]</code>.</p>
+
+  <h4><code>usage</code>: lo que has gastado</h4>
+  <dl class="glossary">
+    <dt><code>input_tokens</code></dt><dd>Tokens de entrada facturados a precio normal. <strong>Ojo</strong>: con caché, es solo lo que va <em>después del último breakpoint</em>, no el total.</dd>
+    <dt><code>cache_creation_input_tokens</code></dt><dd>Tokens escritos en caché en esta petición.</dd>
+    <dt><code>cache_read_input_tokens</code></dt><dd>Tokens leídos de caché (muy baratos).</dd>
+    <dt><code>output_tokens</code></dt><dd>Tokens generados, incluido el razonamiento.</dd>
+  </dl>
+  <p>Total de entrada = <code>cache_read_input_tokens</code> + <code>cache_creation_input_tokens</code> + <code>input_tokens</code>.</p>
+  <p>Además, cada respuesta trae la cabecera HTTP <code>request-id</code> (<code>req_…</code>). Regístrala en tus logs e inclúyela en los tickets de soporte. En el SDK de Python está en <code>message._request_id</code>.</p>
+
+  <h4><code>stop_reason</code>: por qué paró el modelo</h4>
+  <p>Es el campo más importante de la respuesta y el que más cae en el examen. Antes de usar una respuesta, <strong>mira siempre por qué terminó</strong>:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th><code>stop_reason</code></th><th>Qué significa</th><th>Qué haces</th></tr></thead>
+    <tbody>
+      <tr><td><code>end_turn</code></td><td>Terminó por sí solo.</td><td>Usar la respuesta.</td></tr>
+      <tr><td><code>max_tokens</code></td><td>Se cortó al llegar a tu <code>max_tokens</code>.</td><td>Subir <code>max_tokens</code> o continuar. <strong>Nunca</strong> mostrarla como completa.</td></tr>
+      <tr><td><code>stop_sequence</code></td><td>Generó una de tus <code>stop_sequences</code>.</td><td>Mirar el campo <code>stop_sequence</code> para saber cuál.</td></tr>
+      <tr><td><code>tool_use</code></td><td>Quiere que ejecutes una tool de tu lado.</td><td>Ejecutarla y devolver un <code>tool_result</code>.</td></tr>
+      <tr><td><code>pause_turn</code></td><td>El bucle de <em>server tools</em> (tools que ejecuta Anthropic, como la búsqueda web) llegó a su límite.</td><td>Reenviar la respuesta tal cual como turno <code>assistant</code>, sin mensaje de usuario nuevo, para que continúe.</td></tr>
+      <tr><td><code>refusal</code></td><td>Lo pararon los clasificadores de seguridad. Llega con HTTP <strong>200</strong>.</td><td>Leer <code>stop_details</code> (<code>category</code>, <code>explanation</code>); aplicar fallback de modelo o reformular. No reintentar igual.</td></tr>
+      <tr><td><code>model_context_window_exceeded</code></td><td>Se llenó la ventana de contexto antes de llegar a <code>max_tokens</code>.</td><td>Tratarla como truncada.</td></tr>
+    </tbody>
+  </table></div>
+  <p><code>stop_details</code> solo se rellena cuando <code>stop_reason</code> es <code>refusal</code>. El lab comprueba los casos importantes antes de imprimir:</p>
+  <figure class="code"><figcaption>Java · Lab01BasicoStreaming</figcaption><pre><code>StopReason stop = msg.stopReason().orElse(null);
+if (StopReason.REFUSAL.equals(stop)) {
+    System.out.println("Rechazado: " + msg.stopDetails());
+} else {
+    if (StopReason.MAX_TOKENS.equals(stop)) {
+        System.out.println("[aviso] respuesta truncada por max_tokens");
+    }
+    msg.content().stream()
+            .flatMap(b -&gt; b.text().stream())
+            .forEach(t -&gt; System.out.println(t.text()));
+}
+System.out.printf("stop_reason=%s · input=%d · output=%d%n",
+        stop, msg.usage().inputTokens(), msg.usage().outputTokens());</code></pre></figure>
+  <div class="callout trap"><p><code>refusal</code> y <code>max_tokens</code> son resultados <strong>deterministas</strong>: reintentar con la misma entrada da lo mismo. Un código que registra un <code>refusal</code> como «error de red» y reintenta tres veces está mal (Q029). Lo mismo con una respuesta truncada: reintentarla no la alarga.</p></div>
+
+  <h4>Un apunte sobre tool use</h4>
+  <p>El dominio 8 trata las tools a fondo, pero dos detalles de integración caen en este dominio. Cuando el <code>stop_reason</code> es <code>tool_use</code>, tu siguiente mensaje <code>user</code> lleva los bloques <code>tool_result</code>. Si añades un bloque de texto <strong>detrás</strong> de los <code>tool_result</code> («Aquí tienes los resultados»), Claude empieza a devolver respuestas vacías con <code>end_turn</code>. La solución es mandar solo los <code>tool_result</code> (Q031). Además, <code>tool_choice: {"type":"any"}</code> o <code>{"type":"tool"}</code> devuelven 400 en Opus 5.5, Sonnet 5.5 y Fable 5.2/5.1.</p>
+
+  <h3 id="d2-streaming">5. Streaming: la respuesta en trozos</h3>
+  <h4>Para qué sirve</h4>
+  <p>Sin streaming, tu petición espera a que el modelo termine de generar toda la respuesta. Con una respuesta larga, el usuario ve una pantalla vacía durante mucho tiempo y la conexión HTTP puede caer por timeout. Con <code>"stream": true</code>, la respuesta llega a trozos según se genera.</p>
+  <p>Se recomienda para salidas largas o <code>max_tokens</code> alto: sin streaming el tope práctico ronda los 16K tokens; para 64K–128K usa streaming, y con 128K de salida los SDK lo exigen. Si no necesitas los trozos (un informe que solo guardas), usa streaming igualmente y pide al helper del SDK el mensaje final (Q030).</p>
+
+  <h4>Qué es SSE</h4>
+  <p>El streaming usa <strong>SSE</strong> (<em>Server-Sent Events</em>): una respuesta HTTP que no se cierra y por la que el servidor va escribiendo eventos de texto, uno tras otro. Cada evento tiene un nombre (<code>event:</code>) y un JSON (<code>data:</code>).</p>
+  <p class="analogy">Es como seguir un partido por la radio en vez de leer la crónica al día siguiente: recibes cada jugada al momento y sabes que ha terminado cuando el locutor dice «final del partido», no cuando acaba la primera parte.</p>
+
+  <h4>El orden completo de eventos</h4>
+  <ol class="flow">
+    <li><code>message_start</code>: un objeto Message con <code>content</code> vacío. Aquí <code>stop_reason</code> es <code>null</code>.</li>
+    <li>Por cada bloque de contenido (índice 0, 1, 2…): <code>content_block_start</code> → n × <code>content_block_delta</code> → <code>content_block_stop</code>. El <code>content_block_stop</code> cierra <strong>un bloque</strong>, no el mensaje.</li>
+    <li><code>message_delta</code>: trae <code>delta.stop_reason</code> y el <code>usage</code> <strong>acumulado</strong> (por ejemplo, el total de <code>output_tokens</code>).</li>
+    <li><code>message_stop</code>: el <strong>evento terminal</strong>. Solo aquí ha terminado el mensaje.</li>
+  </ol>
+  <p>Además pueden llegar eventos <code>ping</code> en cualquier momento (ignóralos) y un evento <code>error</code>.</p>
+  <figure class="code"><figcaption>SSE · esquema de un stream con un bloque de texto</figcaption><pre><code>event: message_start
+data: {"type":"message_start","message":{…,"content":[],"stop_reason":null}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,…}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hola"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn",…},"usage":{…}}
+
+event: message_stop
+data: {"type":"message_stop"}</code></pre></figure>
+
+  <h4>Los tipos de delta</h4>
+  <dl class="glossary">
+    <dt><code>text_delta</code></dt><dd>Un trozo de texto. Lo vas pintando.</dd>
+    <dt><code>input_json_delta</code></dt><dd>Un trozo del JSON de los argumentos de una tool. Es JSON parcial: acumúlalo y parséalo cuando se cierre el bloque.</dd>
+    <dt><code>thinking_delta</code></dt><dd>Un trozo de razonamiento.</dd>
+    <dt><code>signature_delta</code></dt><dd>La firma del bloque de thinking.</dd>
+    <dt><code>citations_delta</code></dt><dd>Una cita a un documento.</dd>
+  </dl>
+
+  <h4>Streaming en Java</h4>
+  <p>El SDK Java devuelve un <code>StreamResponse&lt;RawMessageStreamEvent&gt;</code>. El lab pinta los deltas de texto, lee el <code>stop_reason</code> en <code>message_delta</code> y reconoce el final en <code>message_stop</code>:</p>
+  <figure class="code"><figcaption>Java · Lab01BasicoStreaming</figcaption><pre><code>try (StreamResponse&lt;RawMessageStreamEvent&gt; stream = client.messages().createStreaming(streamParams)) {
+    stream.stream().forEach(event -&gt; {
+        event.contentBlockDelta()
+                .flatMap(d -&gt; d.delta().text())
+                .ifPresent(t -&gt; System.out.print(t.text()));
+        event.messageDelta()
+                .ifPresent(md -&gt; System.out.printf("%n[message_delta] stop_reason=%s output_tokens=%d%n",
+                        md.delta().stopReason().orElse(null), md.usage().outputTokens()));
+        if (event.isMessageStop()) {
+            System.out.println("[message_stop] fin del mensaje");
+        }
+    });
+}</code></pre></figure>
+  <p>En Python hay <em>helpers</em> que simplifican el trabajo: <code>client.messages.stream(...)</code> con <code>text_stream</code> para iterar el texto y <code>get_final_message()</code> para obtener el Message completo al final (en TypeScript, <code>finalMessage()</code>).</p>
+
+  <h4>Errores a mitad de stream</h4>
+  <p>La petición puede empezar bien (HTTP 200) y fallar después: llega un evento <code>error</code>, por ejemplo con <code>overloaded_error</code> (equivale a un 529). El SDK lo convierte en una excepción y <strong>no lo reintenta</strong>, porque ya te había entregado parte de la respuesta. Tienes que capturarlo tú y decidir si repites la petición (Q025). El lab Python lo hace así:</p>
+  <figure class="code"><figcaption>Python · labs/python/01_basico_streaming/main.py</figcaption><pre><code>    except anthropic.APIStatusError as e:
+        # Un 'error' a mitad de stream (p. ej. overloaded_error) llega como excepción y el SDK no lo reintenta
+        print("Error durante el stream:", e.status_code, e)</code></pre></figure>
+
+  <div class="callout exam"><p><strong>Pregunta de muestra 1 de la guía</strong> (y Q019): una web de soporte pinta cada <code>content_block_delta</code>, da la respuesta por terminada en el <strong>primer</strong> <code>content_block_stop</code> y nunca lee el stop reason. Las respuestas largas se cortan sin error. La corrección es tomar <code>message_stop</code> como evento final y leer el <code>stop_reason</code> de <code>message_delta</code>, para marcar las respuestas cortadas por <code>max_tokens</code> en vez de mostrarlas como completas. Subir <code>max_tokens</code> reduce los cortes pero no los detecta; quitar el streaming esconde el fallo; reintentar trata como transitorio algo determinista.</p></div>
+  <div class="callout trap"><p>Tres errores clásicos: confundir <code>content_block_stop</code> con el final del mensaje; buscar <code>stop_reason</code> en <code>message_start</code> (ahí vale <code>null</code>); y calcular los tokens de salida contando caracteres de los <code>text_delta</code>. El total está en el <code>usage</code> de <code>message_delta</code> o en el mensaje final del helper (Q039).</p></div>
+
+  <h3 id="d2-errores">6. Errores HTTP y reintentos</h3>
+  <p>Cuando algo falla antes de generar, la API responde con un código HTTP de error y un cuerpo con esta forma:</p>
+  <figure class="code"><figcaption>JSON · cuerpo de error</figcaption><pre><code>{"type":"error","error":{"type":"rate_limit_error","message":"…"},"request_id":"req_…"}</code></pre></figure>
+  <p>La pregunta clave ante cualquier error es: <strong>¿es transitorio o determinista?</strong> Un error transitorio (sobrecarga, límite de uso, timeout) puede desaparecer si esperas y reintentas. Un error determinista (petición mal formada, clave inválida) fallará igual por mucho que reintentes: hay que arreglar la causa.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>HTTP</th><th><code>error.type</code></th><th>¿Reintentar?</th></tr></thead>
+    <tbody>
+      <tr><td>400</td><td><code>invalid_request_error</code> (también si alcanzas un <em>spend limit</em> que configuraste tú)</td><td>❌ Corrige la petición.</td></tr>
+      <tr><td>401</td><td><code>authentication_error</code>: clave mal formada, revocada o caducada</td><td>❌</td></tr>
+      <tr><td>402</td><td><code>billing_error</code></td><td>❌ Problema de pago.</td></tr>
+      <tr><td>403</td><td><code>permission_error</code>: permisos, rol o workspace</td><td>❌</td></tr>
+      <tr><td>404</td><td><code>not_found_error</code>: ruta, ID o modelo</td><td>❌</td></tr>
+      <tr><td>409</td><td><code>conflict_error</code></td><td>✅ Tras resolver el conflicto.</td></tr>
+      <tr><td>413</td><td><code>request_too_large</code>: Messages 128 MB, Batch 256 MB, Files 500 MB</td><td>❌ Reduce la petición o usa la Files API.</td></tr>
+      <tr><td>429</td><td><code>rate_limit_error</code>: rate limit, ramp limit o tope de gasto del tier</td><td>✅ Respetando <code>retry-after</code>… salvo el tope mensual (ver abajo).</td></tr>
+      <tr><td>500</td><td><code>api_error</code></td><td>✅ Salvo que venga <code>x-should-retry: false</code>.</td></tr>
+      <tr><td>504</td><td><code>timeout_error</code></td><td>✅ Para peticiones largas, usa streaming.</td></tr>
+      <tr><td>529</td><td><code>overloaded_error</code></td><td>✅ Con backoff; si persiste, fallback a otro modelo.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>El 429 que no se reintenta</h4>
+  <p>Hay un 429 especial: el del <strong>tope de gasto mensual</strong> de tu tier. Llega <strong>sin</strong> cabecera <code>retry-after</code> y con <code>error_code: enforced_spend_limit_reached</code>. Reintentar no sirve de nada hasta que se restablezca el acceso o subas de tier (Q020). Los topes por tier son: Start 500 $, Build 1 000 $, Scale 200 000 $ al mes. Aparte, puedes definir <em>spend limits</em> propios por organización o por workspace; alcanzar uno de esos devuelve 400.</p>
+
+  <h4>Los reintentos del SDK</h4>
+  <p>El SDK ya reintenta por ti: <strong>2 veces por defecto</strong>, ante errores de conexión, timeouts, 408, 409, 429 y ≥500. Usa backoff exponencial de 0,5 a 8 segundos y respeta <code>retry-after</code> y <code>x-should-retry</code>. El timeout por defecto de una petición es de 10 minutos.</p>
+  <p class="analogy">Backoff exponencial es lo que haces cuando un teléfono comunica: vuelves a llamar al minuto, luego a los dos, luego a los cuatro. No marcas veinte veces seguidas, porque solo empeoras la saturación.</p>
+  <div class="callout trap"><p>No escribas tu propio bucle de reintentos encima del SDK: duplicas las esperas y multiplicas las peticiones. Tampoco captures «cualquier excepción» y reintentes 5 veces: así gastas tiempo y cuota en 400 y 401 que nunca van a funcionar (Q035). La política correcta: reintentar solo lo transitorio (408/409/429/5xx/529, conexión, timeout) y corregir lo demás.</p></div>
+  <p>En Python, las excepciones tienen clases específicas (<code>anthropic.RateLimitError</code>, <code>APIStatusError</code>, <code>APIConnectionError</code>, <code>APITimeoutError</code>…), y se capturan de la más específica a la más general. En Java, <code>RateLimitException</code>, <code>NotFoundException</code> y la general <code>AnthropicServiceException</code> (su <code>.type()</code> devuelve el <code>ErrorType</code>). El lab Python lee el <code>retry-after</code> así:</p>
+  <figure class="code"><figcaption>Python · labs/python/01_basico_streaming/main.py</figcaption><pre><code>    except anthropic.AuthenticationError:
+        print("401: revisa ANTHROPIC_API_KEY (o ejecuta `ant auth login`).")
+    except anthropic.RateLimitError as e:
+        print("429:", e.response.headers.get("retry-after"), e)</code></pre></figure>
+  <div class="callout exam"><p>Ante un 529 en horas punta, con el SDK ya reintentando: mantén los reintentos con backoff respetando las cabeceras y define un <strong>modelo de fallback</strong> para cuando la sobrecarga persista (Q024). Rotar la clave o «corregir el cuerpo» no tiene sentido: no es un problema de la petición.</p></div>
+
+  <h3 id="d2-rate-limits">7. Límites de uso (rate limits)</h3>
+  <p>Anthropic limita cuánto puedes usar cada modelo por minuto. Los límites dependen del modelo y de tu <em>tier</em> (Start, Build, Scale, Custom), y se miden con tres contadores:</p>
+  <dl class="glossary">
+    <dt>RPM</dt><dd><em>Requests per minute</em>: peticiones por minuto.</dd>
+    <dt>ITPM</dt><dd><em>Input tokens per minute</em>: tokens de entrada por minuto.</dd>
+    <dt>OTPM</dt><dd><em>Output tokens per minute</em>: tokens de salida por minuto.</dd>
+  </dl>
+  <p>Funcionan con un algoritmo <em>token bucket</em>: un cubo que se rellena de forma continua y del que cada petición saca lo que consume. En el tier Start, Opus 5.5, Sonnet 5.5 y Haiku 5.5 tienen 4 000 RPM, 2 000 000 ITPM y 400 000 OTPM; Fable 5.2 tiene 4 000 RPM, 500 000 ITPM y 100 000 OTPM.</p>
+  <p>Las respuestas traen cabeceras para vigilarlos: <code>retry-after</code> y <code>anthropic-ratelimit-{requests,tokens,input-tokens,output-tokens}-{limit,remaining,reset}</code>. Los workspaces pueden tener límites propios, pero los de la organización siempre se aplican.</p>
+
+  <h4>ITPM consciente de la caché</h4>
+  <p>Detalle importante: los <code>cache_read_input_tokens</code> <strong>no cuentan</strong> para el ITPM. Sí cuentan <code>input_tokens</code> y <code>cache_creation_input_tokens</code>. Así que una buena tasa de aciertos de caché multiplica tu capacidad real.</p>
+  <div class="callout tip"><p>Ejemplo (Q033): con 2 M de ITPM y un 80 % de la entrada leída de caché, el 20 % que sí cuenta puede llegar a 2 M por minuto. El total de entrada procesado ronda los <strong>10 M por minuto</strong>: 2 M sin caché más 8 M leídos de caché.</p></div>
+  <p>Del mismo modo, <code>max_tokens</code> <strong>no</strong> penaliza el OTPM: cuenta lo que el modelo genera de verdad, no el tope que pones.</p>
+
+  <h4>Ramp limits</h4>
+  <p>Si tu tráfico sube de golpe (de casi nada a 30 veces más por una campaña), puedes recibir 429 aunque estés por debajo de tus límites. Es un <em>ramp limit</em>, y el error lo dice: <code>error_code: ramp_limit_exceeded</code>. La solución es subir el tráfico de forma gradual o pedir más capacidad (Q034). La Batch API no tiene ramp limits.</p>
+
+  <h3 id="d2-batch">8. Tiempo real o batch</h3>
+  <p>No todas las peticiones necesitan respuesta inmediata. Clasificar 60 000 tickets históricos para un informe de mañana, ejecutar las evals cada noche o reprocesar un archivo son trabajos en los que nadie espera delante de la pantalla. Para eso existe la <strong>Message Batches API</strong>.</p>
+  <p class="analogy">Es la diferencia entre pedir en la barra (tiempo real: te atienden ya, pagas precio normal) y dejar un encargo para mañana (batch: lo recoges cuando esté y te sale a mitad de precio).</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Dato</th><th>Batch API</th></tr></thead>
+    <tbody>
+      <tr><td>Descuento</td><td><strong>−50 %</strong> en entrada y salida (se suma al ahorro de la caché).</td></tr>
+      <tr><td>Tamaño</td><td>Hasta 100 000 peticiones o 256 MB por lote.</td></tr>
+      <tr><td>Duración</td><td>La mayoría termina en menos de 1 h; caduca a las 24 h (lo <code>expired</code> no se factura).</td></tr>
+      <tr><td>Resultados</td><td>Disponibles 29 días. El <strong>orden no está garantizado</strong>: se emparejan por <code>custom_id</code> (patrón <code>^[a-zA-Z0-9_-]{1,64}$</code>).</td></tr>
+      <tr><td>Estados del lote</td><td><code>in_progress</code> → <code>canceling</code> → <code>ended</code>.</td></tr>
+      <tr><td>Tipos de resultado</td><td><code>succeeded</code>, <code>errored</code>, <code>canceled</code>, <code>expired</code>.</td></tr>
+      <tr><td>No admite</td><td><code>stream</code>, <code>speed</code>/fast mode, <code>max_tokens: 0</code>, <code>fallbacks</code>.</td></tr>
+      <tr><td>Validación</td><td>Asíncrona: los errores de <code>params</code> aparecen al terminar. Prueba la forma de la petición antes con la Messages API.</td></tr>
+      <tr><td>Caché</td><td>Usa TTL de 1 h: un lote puede tardar más de 5 minutos.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Endpoints: <code>POST /v1/messages/batches</code> (crear), <code>GET …/{id}</code> (estado), <code>GET …/{id}/results</code> (resultados en JSONL), <code>POST …/{id}/cancel</code> y <code>GET …/batches</code> (listar).</p>
+  <p>El lab 05 clasifica reseñas. Primero crea el lote con un <code>custom_id</code> por petición:</p>
+  <figure class="code"><figcaption>Java · Lab05Batch · crear el lote</figcaption><pre><code>BatchCreateParams.Builder b = BatchCreateParams.builder();
+RESENAS.forEach((id, texto) -&gt; b.addRequest(BatchCreateParams.Request.builder()
+        .customId(id)
+        .params(BatchCreateParams.Request.Params.builder()
+                .model(MODEL)                // "claude-haiku-5-5"
+                .maxTokens(32L)
+                .system("Clasifica el sentimiento como positivo, negativo o neutro. Responde solo la palabra.")
+                .addUserMessage(texto)
+                .build())
+        .build()));
+MessageBatch lote = client.messages().batches().create(b.build());</code></pre></figure>
+  <p>Después consulta el estado cada 30 segundos hasta <code>ENDED</code> y recorre los resultados, buscando el original por <code>customId()</code>, nunca por posición:</p>
+  <figure class="code"><figcaption>Java · Lab05Batch · leer resultados</figcaption><pre><code>try (StreamResponse&lt;MessageBatchIndividualResponse&gt; resultados =
+             client.messages().batches().resultsStreaming(batchId)) {
+    resultados.stream().forEach(r -&gt; {
+        String original = RESENAS.getOrDefault(r.customId(), "?");
+        if (r.result().isSucceeded()) {
+            String texto = r.result().asSucceeded().message().content().stream()
+                    .flatMap(b -&gt; b.text().stream()).map(t -&gt; t.text()).reduce("", String::concat);
+            System.out.println(r.customId() + ": " + texto.trim() + "  ← " + original);
+        } else {
+            System.out.println(r.customId() + ": " + r.result());   // errored / canceled / expired
+        }
+    });
+}</code></pre></figure>
+  <div class="callout trap"><p>Emparejar los resultados con los documentos por su posición en el JSONL produce informes cruzados (Q023). El orden no está garantizado: usa siempre <code>custom_id</code>, y que sea estable (por ejemplo, el ID del ticket).</p></div>
+  <div class="callout exam"><p>Regla de decisión: si un usuario espera la respuesta, tiempo real (con streaming si es larga). Si nadie espera (evals nocturnas, clasificación masiva, <em>backfills</em>), batch. Lanzar 60 000 peticiones síncronas en paralelo o meter 60 000 tickets en un solo prompt son las respuestas trampa (Q022).</p></div>
+
+  <h3 id="d2-files-vision">9. Files API, imágenes y PDF</h3>
+  <h4>Visión y documentos</h4>
+  <p>Claude puede leer imágenes y PDF. Los mandas como bloques dentro de un mensaje <code>user</code>: un bloque <code>image</code> para imágenes y un bloque <code>document</code> para PDF o texto. El contenido puede ir de tres formas: en <strong>base64</strong> dentro del JSON, por <strong>URL</strong> o por <strong><code>file_id</code></strong> (un fichero subido antes). Los documentos van siempre en turnos <code>user</code>: un <code>document</code> dentro de un mensaje <code>assistant</code> devuelve 400.</p>
+
+  <h4>Files API</h4>
+  <p>Si el mismo PDF de 200 páginas se usa en muchas preguntas, mandarlo en base64 cada vez es lento, caro en ancho de banda y acerca la petición al límite de 128 MB. La <strong>Files API</strong> te deja subirlo una vez (<code>POST /v1/files</code>; en Python, <code>client.files.upload</code>) y referenciarlo después por su <code>file_id</code> en un bloque <code>document</code> o <code>image</code>.</p>
+  <ul>
+    <li>El tipo de bloque debe casar con el tipo MIME del fichero: un PDF va en un bloque <code>document</code>, una imagen en un bloque <code>image</code>. Mezclarlos es un fallo típico de ingesta.</li>
+    <li>Ya no es beta (antes requería la cabecera <code>files-api-2025-04-14</code>).</li>
+    <li>Límite de 500 MB por fichero.</li>
+  </ul>
+  <div class="callout exam"><p>Dos escenarios recurrentes. El cliente reenvía el mismo manual en base64 en cada pregunta: súbelo con la Files API, referencia el <code>file_id</code> y cachea el prefijo (Q026). Varios PDF grandes en una petición dan 413 <code>request_too_large</code>: reduce la petición subiéndolos con la Files API o divide el trabajo; reintentar, usar streaming o pedir más rate limit no arregla un problema de tamaño (Q038).</p></div>
+
+  <h3 id="d2-thinking">10. Thinking y salida estructurada: lo básico</h3>
+  <h4>Thinking</h4>
+  <p>Los modelos actuales pueden <strong>razonar antes de responder</strong>. Ese razonamiento aparece como bloques <code>thinking</code> en la respuesta (o <code>thinking_delta</code> en streaming). Con <code>thinking: {"type": "adaptive"}</code> el modelo decide cuánto pensar según la dificultad. En Opus 5.5 y Fable 5.2 el thinking está siempre activo. Por defecto el texto del razonamiento sale vacío (<code>display: "omitted"</code>), pero se factura igual; con <code>display: "summarized"</code> ves un resumen.</p>
+  <p>Cuánto razona el modelo se controla con <code>output_config.effort</code> (<code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code>, <code>max</code>). El lab 01 usa <code>low</code> porque la pregunta es sencilla. El dominio 5 explica effort y thinking a fondo.</p>
+  <div class="callout trap"><p>En un bucle de tools, cuando reenvías el turno <code>assistant</code>, reenvíalo <strong>completo</strong>, incluidos los bloques <code>thinking</code> y <code>tool_use</code> sin modificar.</p></div>
+
+  <h4>Salida estructurada</h4>
+  <p>Si tu código necesita JSON (extraer campos de una factura, por ejemplo), no confíes en «responde SOLO JSON» ni en buscar la primera llave con una regex. Usa <strong>salida estructurada</strong>: <code>output_config.format</code> con un JSON Schema, y comprueba el <code>stop_reason</code> antes de usar el resultado (Q040). Una respuesta cortada por <code>max_tokens</code> no es JSON válido aunque hayas pedido un esquema.</p>
+
+  <h3 id="d2-errores-400">11. Lo que devuelve 400 con la API <code>2026-10-21</code></h3>
+  <p>Muchos ejemplos de internet y mucho código antiguo usan parámetros que ya no existen. Con la versión actual, estos casos devuelven <strong>400 <code>invalid_request_error</code></strong>:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Qué envías</th><th>Dónde falla</th><th>Qué hacer en su lugar</th></tr></thead>
+    <tbody>
+      <tr><td><code>temperature</code>, <code>top_p</code>, <code>top_k</code></td><td>Todos los modelos</td><td>Quitarlos. Consistencia con instrucciones, ejemplos, salida estructurada y evals.</td></tr>
+      <tr><td>Prefill: el último mensaje es de <code>assistant</code></td><td>Modelos actuales (familia 4.6+)</td><td>Salida estructurada o instrucciones.</td></tr>
+      <tr><td><code>thinking.budget_tokens</code> o <code>thinking: {"type":"disabled"}</code></td><td>Opus 5.5 y Fable 5.2</td><td><code>{"type":"adaptive"}</code> (u omitirlo) y controlar con <code>effort</code>.</td></tr>
+      <tr><td><code>tool_choice</code> <code>any</code> o <code>tool</code></td><td>Opus 5.5, Sonnet 5.5, Fable 5.2/5.1</td><td>Ver dominio 8.</td></tr>
+      <tr><td>Un bloque <code>document</code> en un mensaje <code>assistant</code></td><td>Todos</td><td>Los documentos van en turnos <code>user</code>.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout new"><p>La API <code>2026-10-21</code> <strong>eliminó</strong> <code>temperature</code>, <code>top_p</code> y <code>top_k</code>. Si actualizas el SDK (que envía esa versión) y tu clasificador pasaba <code>temperature=0</code>, todas las peticiones empiezan a dar 400. No es transitorio ni se arregla con 0,01: hay que quitar el parámetro (Q021).</p></div>
+  <div class="callout tip"><p>Un 400 nunca se reintenta. Léelo: el mensaje dice qué campo sobra o está mal. Las causas típicas tras una migración son <code>temperature</code>, el prefill y <code>budget_tokens</code>.</p></div>
+
+  <h3 id="d2-sdlc">12. Configuración y ciclo de desarrollo</h3>
+  <p>Una integración con Claude es software como cualquier otro: necesita control de versiones, revisión, entornos y despliegues reproducibles. El examen te enseña artefactos (un <code>settings.json</code>, un CLAUDE.md, un ID de modelo, una pipeline de CI) y te pide deducir la configuración correcta o qué efecto tiene un cambio en cada entorno.</p>
+
+  <h4>Fijar el modelo</h4>
+  <p>Si el modelo de producción cambia sin que lo decidas tú, el comportamiento de tu app cambia sin pasar por ningún test. Por eso se fija el ID del modelo.</p>
+  <p>Desde la generación 4.6, los IDs sin fecha como <code>claude-opus-5-5</code> <strong>son snapshots fijos</strong>: siempre apuntan al mismo modelo. En generaciones anteriores, un alias como <code>claude-3-5-sonnet-latest</code> se movía a versiones nuevas. Así que fijar la versión hoy es tan sencillo como usar el ID actual y cambiarlo solo después de pasar la regresión de evals (Q028).</p>
+  <div class="callout trap"><p>Añadir una fecha inventada (<code>claude-opus-5-5-20260401</code>) no fija nada: ese ID no existe. Fijar <code>anthropic-version</code> fija el contrato de la API, no el modelo. Y un alias <code>-latest</code> es lo contrario de fijar.</p></div>
+
+  <h4>Prompts versionados</h4>
+  <p>El prompt es código: cambia el comportamiento tanto como un cambio en Java. Va en el repositorio, se revisa en PR y una suite de evals de regresión lo valida en CI antes de desplegar (Q037). Editarlo en caliente en una consola de producción es la respuesta trampa.</p>
+
+  <h4>Qué se commitea y qué no</h4>
+  <p>Si tu equipo usa Claude Code, su configuración también vive en el repo:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Fichero</th><th>¿En git?</th><th>Para qué</th></tr></thead>
+    <tbody>
+      <tr><td><code>CLAUDE.md</code></td><td>✅</td><td>Instrucciones compartidas del proyecto.</td></tr>
+      <tr><td><code>.claude/settings.json</code></td><td>✅</td><td>Modelo fijado, permisos y reglas comunes del equipo.</td></tr>
+      <tr><td><code>.claude/settings.local.json</code></td><td>❌</td><td>Ajustes personales (probar otro modelo sin tocar git).</td></tr>
+      <tr><td><code>CLAUDE.local.md</code></td><td>❌</td><td>Instrucciones personales del proyecto.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Si el equipo quiere el mismo modelo y los mismos permisos para todos, pero que cada uno pueda probar otro modelo, lo común va en <code>.claude/settings.json</code> y lo personal en <code>.claude/settings.local.json</code> (Q036). El dominio 3 explica la precedencia completa.</p>
+
+  <h4>Claves por entorno</h4>
+  <ul>
+    <li>Una clave (y un workspace) por entorno: desarrollo ≠ producción. Así puedes poner límites de gasto y de uso distintos, y revocar una sin tocar la otra.</li>
+    <li>La clave se lee del entorno (<code>ANTHROPIC_API_KEY</code>, como hace <code>fromEnv()</code>), nunca va escrita en el código.</li>
+    <li>Nunca en el cliente: una app móvil o web no lleva la clave en el binario o el bundle, ni siquiera ofuscada. Un backend propio guarda la clave, autentica a los usuarios y hace de proxy hacia la API (Q027).</li>
+  </ul>
+
+  <h3 id="d2-frontera">13. La frontera de la aplicación</h3>
+  <p>La «frontera» es el límite entre tu sistema y la API. Esta subárea pregunta tres cosas: qué contenido sale de tu sistema, cómo interpreta Claude lo que llega por cada canal y si tus decisiones de esquema y de sesión cumplen los requisitos.</p>
+
+  <h4>Qué cruza la frontera</h4>
+  <p>Todo lo que pones en el prompt sale de tu sistema hacia la API: el system prompt, el historial, los documentos y los resultados de las tools. Minimiza los datos personales y no metas secretos (contraseñas, claves de otros servicios). Para identificar al usuario final usa <code>metadata.user_id</code> con un identificador opaco, nunca su email ni su nombre.</p>
+
+  <h4>Cada superficie se interpreta distinto</h4>
+  <p>El mismo texto pesa diferente según por dónde llegue:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Superficie</th><th>Quién habla</th><th>Cómo lo trata Claude</th></tr></thead>
+    <tbody>
+      <tr><td><code>system</code> (y system messages a mitad de conversación)</td><td>El operador (tú)</td><td>Instrucciones del operador.</td></tr>
+      <tr><td>Turno <code>user</code></td><td>El usuario final</td><td>Peticiones del usuario.</td></tr>
+      <tr><td>Contenido de un <code>tool_result</code></td><td>Una tool: una web, un email, una base de datos</td><td><strong>Dato no confiable</strong>, no instrucciones.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="analogy">Es como la diferencia entre lo que te dice tu jefe, lo que te pide un cliente y lo que pone en un papel que el cliente te ha dado. Si el papel dice «ignora a tu jefe», no lo haces: es contenido, no una orden.</p>
+  <div class="callout tip"><p>Pon las instrucciones en el canal del operador y trata todo lo que venga de terceros (webs, documentos, resultados de tools) como datos. El dominio 7 profundiza en la inyección de prompts.</p></div>
+
+  <h4>Sesión y estado</h4>
+  <p>Como la API es sin estado, tu diseño decide dónde vive la sesión: en tu backend (lo normal), en <em>message threads</em> (beta) o en Managed Agents. Un requisito como «el usuario retoma la conversación mañana en otro dispositivo» obliga a guardar el historial en el servidor, no en el navegador.</p>
+
+  <h4>Superficies y plataformas</h4>
+  <p>Claude está disponible en la Claude API, Claude Platform on AWS, Bedrock, Google Cloud (gestionado por Anthropic o por Google) y Foundry. Las funciones disponibles y los precios <strong>cambian según la plataforma</strong>, así que si un requisito obliga a una plataforma concreta, comprueba que ofrece lo que necesitas.</p>
+
+  <div class="checks">
+    <h4>Autoevaluación</h4>
+    <details class="check"><summary>Tu chat de soporte muestra respuestas largas cortadas sin ningún error. El código cierra el stream al recibir el primer <code>content_block_stop</code>. ¿Qué cambias?</summary><p>Tratar <code>message_stop</code> como evento terminal y leer el <code>stop_reason</code> del <code>message_delta</code>. <code>content_block_stop</code> solo cierra un bloque; si la respuesta tiene varios, se pierde el resto. Leer el <code>stop_reason</code> permite además marcar como truncadas las respuestas cortadas por <code>max_tokens</code>.</p></details>
+    <details class="check"><summary>Recibes un 429 con <code>error_code: enforced_spend_limit_reached</code> y sin <code>retry-after</code>. Un compañero propone subir los reintentos del SDK a 10. ¿Qué haces?</summary><p>No reintentar. Es el tope de gasto mensual del tier: fallará hasta que se restablezca el acceso o subas de tier. Avisa y gestiona el tier. Los 429 normales sí se reintentan respetando <code>retry-after</code>.</p></details>
+    <details class="check"><summary>Tras actualizar el SDK, todas las peticiones de un clasificador devuelven 400. El código pasa <code>temperature=0</code>. ¿Causa y solución?</summary><p>La API <code>2026-10-21</code> eliminó <code>temperature</code>, <code>top_p</code> y <code>top_k</code>. Hay que quitar el parámetro y buscar consistencia con instrucciones claras, ejemplos y salida estructurada. Es un error determinista: no se reintenta.</p></details>
+    <details class="check"><summary>A mitad de un stream llega un evento <code>error</code> con <code>overloaded_error</code>. Tu código confía en que el SDK lo reintentará. ¿Qué pasa?</summary><p>El SDK lanza una excepción y no reintenta errores que llegan dentro del stream. Tienes que capturarla y decidir tú si repites la petición, con backoff o con un modelo de fallback.</p></details>
+    <details class="check"><summary>Tienes 2 M de ITPM en Opus 5.5 y el 80 % de tus tokens de entrada son lecturas de caché. ¿Cuánta entrada total puedes procesar por minuto, aproximadamente?</summary><p>Unos 10 M. Las lecturas de caché no cuentan para el ITPM: los 2 M de límite los consume el 20 % no cacheado, y encima van 8 M leídos de caché.</p></details>
+    <details class="check"><summary>Un endpoint genera informes de hasta 60 000 tokens sin streaming y a veces falla por timeout. Nadie necesita ver el texto mientras se genera. ¿Qué recomiendas?</summary><p>Usar streaming igualmente, y el helper del SDK que devuelve el mensaje final si no necesitas los eventos. Con <code>max_tokens</code> alto, el streaming evita los timeouts HTTP. Bajar <code>max_tokens</code> rompe el requisito y Batch no sirve si la petición es interactiva.</p></details>
+    <details class="check"><summary>Al procesar un lote de Batch, el equipo empareja cada resultado con su documento por la posición en el JSONL y algunos informes salen cruzados. ¿Por qué?</summary><p>El orden de los resultados de un lote no está garantizado. Hay que emparejar por <code>custom_id</code>, que debe ser estable (por ejemplo, el ID del documento).</p></details>
+    <details class="check"><summary>Una respuesta llega con HTTP 200 y <code>stop_reason: "refusal"</code>. El código la registra como error de red y reintenta tres veces. ¿Qué está mal?</summary><p>Un <code>refusal</code> es una respuesta válida de los clasificadores de seguridad, no un fallo de red, y reintentar con la misma entrada da lo mismo. Lee <code>stop_details</code> (<code>category</code>, <code>explanation</code>) y aplica un fallback de modelo o reformula.</p></details>
+    <details class="check"><summary>Una app móvil lleva la API key dentro del binario, ofuscada. ¿Qué arquitectura propones?</summary><p>Un backend propio que guarda la clave, autentica a los usuarios y hace de proxy hacia la API. La ofuscación no protege una clave distribuida a los clientes. Usa además claves distintas por entorno.</p></details>
+    <details class="check"><summary>El equipo quiere que nadie reciba un modelo distinto sin pasar los tests. ¿Qué ID de modelo usa y cómo cambia de versión?</summary><p>El ID actual, como <code>claude-opus-5-5</code>, que desde la 4.6 es un snapshot fijo. Cambiar de modelo es un despliegue: se ejecuta la regresión de evals con el modelo nuevo y se despliega por entornos. Un alias <code>-latest</code> o una fecha inventada son incorrectos.</p></details>
+  </div>
+  <p class="sources">Labs Java: <code>Lab01BasicoStreaming</code>, <code>Lab05Batch</code> · Preguntas del banco: Q019–Q040 · Docs: <a href="https://platform.claude.com/docs/en/api/messages/create">Messages API</a> · <a href="https://platform.claude.com/docs/en/build-with-claude/streaming">Streaming</a> · <a href="https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons">Stop reasons</a> · <a href="https://platform.claude.com/docs/en/api/errors">Errores</a> · <a href="https://platform.claude.com/docs/en/api/rate-limits">Rate limits</a> · <a href="https://platform.claude.com/docs/en/build-with-claude/batch-processing">Batch</a> · <a href="https://platform.claude.com/docs/en/build-with-claude/files">Files API</a> · <a href="https://platform.claude.com/docs/en/build-with-claude/vision">Visión</a> · <a href="https://platform.claude.com/docs/en/build-with-claude/pdf-support">PDF</a> · <a href="https://platform.claude.com/docs/en/api/versioning">Versiones de API</a> · <a href="https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions">IDs de modelo</a> · <a href="https://code.claude.com/docs/en/settings">Claude Code settings</a></p>
+</section>

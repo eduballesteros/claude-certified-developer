@@ -1,0 +1,336 @@
+<section class="domain" id="d5" data-tramo="1">
+  <header class="domain-head">
+    <span class="kicker">Dominio 5 · 12 % del examen · ≈7 preguntas</span>
+    <h2>Model Selection and Optimization</h2>
+    <p class="lede">Cómo genera texto el modelo, qué modelo elegir y cómo pagar menos sin perder calidad. Es el dominio de las preguntas con números: tienes que saber leer un informe de uso, encontrar qué dispara el coste y calcular cuánto ahorra cada cambio.</p>
+  </header>
+
+  <p>Las tres subáreas oficiales: <em>Generation Mechanics and Model Options</em> (mecánica de generación y opciones), <em>Model Tier Selection and Release Planning</em> (elegir nivel de modelo y planificar versiones) y <em>Cost Diagnosis and Optimization</em> (diagnóstico y optimización de coste). Este dominio usa conceptos del dominio 2 (petición, <code>usage</code>, batch), así que conviene leer ese primero.</p>
+
+  <h3 id="d5-tokens">1. Cómo genera texto un modelo: tokens</h3>
+  <p>Un modelo de lenguaje genera texto <strong>token a token</strong>. Lee toda la entrada (system, historial, documentos), calcula qué token es más probable que venga a continuación, elige uno, lo añade y repite. Cada token generado es un paso más, por eso la salida es más lenta y más cara que la entrada.</p>
+  <p class="analogy">Es como el autocompletado del móvil, pero llevado al extremo: el modelo propone la siguiente palabra (o trozo de palabra) teniendo en cuenta todo lo anterior, la acepta y vuelve a proponer, hasta que decide que ha terminado o le cortas.</p>
+  <p>Un token es un trozo de texto: una palabra corta, parte de una palabra larga o un signo. Como referencia del kit, 1 M de tokens equivale a unas 555 000 palabras.</p>
+  <div class="callout new"><p>Los modelos Claude 4.7 y posteriores usan un <strong>tokenizador nuevo</strong> que produce alrededor de un <strong>30 % más de tokens</strong> para el mismo texto que Sonnet 4.6 y anteriores. Si migras desde un modelo antiguo, tus estimaciones de coste basadas en el recuento viejo se quedarán cortas. Vuelve a medir con <code>POST /v1/messages/count_tokens</code> usando el ID del modelo de destino (Q088).</p></div>
+  <h4>Contar tokens</h4>
+  <p><code>count_tokens</code> acepta el mismo cuerpo que una petición normal (modelo, system, tools, mensajes, imágenes, PDF) y devuelve <code>{"input_tokens": N}</code>. Es gratuito, tiene su propio límite de uso y da una <strong>estimación</strong> que puede diferir ligeramente del recuento real. Úsalo para elegir entre mandar el contexto completo o usar RAG, comprobar que no te sales de la ventana, estimar el coste de un lote antes de lanzarlo y volver a medir tras una migración. En Python es <code>client.messages.count_tokens(...).input_tokens</code>; en Java, <code>client.messages().countTokens(...)</code>.</p>
+  <div class="callout trap"><p>No estimes con <code>tiktoken</code> ni con otros tokenizadores: no son los de Claude y te darán números equivocados.</p></div>
+
+  <h3 id="d5-ventana">2. Ventana de contexto y <code>max_tokens</code></h3>
+  <p>La <strong>ventana de contexto</strong> es todo lo que el modelo puede tener delante en un turno: la entrada más la salida que genera. Los cuatro modelos actuales admiten <strong>1 M de tokens</strong> de contexto y hasta <strong>128K de salida</strong> en modo síncrono.</p>
+  <p class="analogy">Piensa en una mesa de trabajo: cabe un tamaño máximo de papeles. Lo que mandas (instrucciones, historial, documentos) ocupa sitio, y lo que el modelo escribe también. Si la mesa se llena, no cabe más.</p>
+  <p><code>max_tokens</code> es otra cosa: el tope de salida que pones tú. Es un tope <strong>duro</strong> que el modelo <strong>no ve</strong>; no le hace escribir más corto, solo le corta cuando llega. Si se alcanza, la respuesta termina con <code>stop_reason: "max_tokens"</code>. Si lo que se llena antes es la ventana, el <code>stop_reason</code> es <code>model_context_window_exceeded</code>.</p>
+  <div class="callout tip"><p>Para que el modelo escriba más corto, pídeselo en las instrucciones o baja el effort. <code>max_tokens</code> es una red de seguridad contra el gasto descontrolado, no una forma de controlar la longitud. Y no penaliza el límite de uso de salida (OTPM): cuenta lo generado, no el tope.</p></div>
+
+  <h3 id="d5-no-determinismo">3. Muestreo y no determinismo</h3>
+  <p>En cada paso, el modelo no tiene una única respuesta posible, sino una lista de tokens candidatos con distintas probabilidades. Elegir uno de ellos se llama <strong>muestreo</strong> (<em>sampling</em>). Como hay una parte de azar, la misma entrada puede producir salidas distintas en cada ejecución. Eso es el <strong>no determinismo</strong>.</p>
+  <p>Para quien viene de Java esto choca: llamas dos veces a la misma «función» con los mismos argumentos y obtienes resultados diferentes. Tu diseño tiene que contar con ello: los tests comprueban propiedades de la salida, no cadenas exactas.</p>
+
+  <h4>Adiós a <code>temperature</code></h4>
+  <p>Antes había parámetros para ajustar el muestreo: <code>temperature</code>, <code>top_p</code> y <code>top_k</code>. Mucha gente ponía <code>temperature=0</code> para tener respuestas «estables».</p>
+  <div class="callout new"><p>Con la API <code>2026-10-21</code>, <code>temperature</code>, <code>top_p</code> y <code>top_k</code> <strong>ya no existen</strong>: enviarlos devuelve 400 en todos los modelos. Cualquier respuesta del examen que proponga <code>temperature=0</code> o <code>top_k=1</code> es incorrecta.</p></div>
+  <p>¿Cómo se consigue consistencia ahora? Con estas palancas (Q082):</p>
+  <ul>
+    <li><strong>Instrucciones y criterios explícitos</strong>, con ejemplos representativos de lo que quieres.</li>
+    <li><strong>Salida estructurada</strong> con un esquema (<code>output_config.format</code>): el formato deja de variar.</li>
+    <li>Un <strong>effort adecuado</strong> para la tarea.</li>
+    <li><strong>Evals con varias muestras por caso</strong>, para medir cuánto varía la salida en lugar de suponerlo.</li>
+  </ul>
+  <div class="callout trap"><p>Bajar mucho <code>max_tokens</code> no da consistencia, solo respuestas cortadas. Llamar dos veces y quedarse con la primera tampoco cambia nada.</p></div>
+
+  <h3 id="d5-modelos">4. Los modelos: Fable, Opus, Sonnet y Haiku</h3>
+  <p>Anthropic ofrece una familia de modelos de distinto tamaño. Los grandes razonan mejor, pero son más lentos y caros; los pequeños son rápidos y baratos. Elegir modelo es elegir un punto entre calidad, latencia y coste.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Modelo</th><th>ID (snapshot fijo)</th><th>Entrada $/MTok</th><th>Salida $/MTok</th><th>Thinking</th><th>Effort por defecto</th><th>Latencia</th></tr></thead>
+    <tbody>
+      <tr><td>Claude Fable 5.2</td><td><code>claude-fable-5-2</code></td><td>8</td><td>40</td><td>Adaptive, siempre activo</td><td><code>high</code></td><td>Moderada</td></tr>
+      <tr><td>Claude Opus 5.5</td><td><code>claude-opus-5-5</code></td><td>4</td><td>20</td><td>Adaptive, siempre activo</td><td><code>medium</code></td><td>Moderada</td></tr>
+      <tr><td>Claude Sonnet 5.5</td><td><code>claude-sonnet-5-5</code></td><td>2</td><td>10</td><td>Adaptive</td><td><code>high</code></td><td>Rápida</td></tr>
+      <tr><td>Claude Haiku 5.5</td><td><code>claude-haiku-5-5</code></td><td>0,10 (≤100K) · 0,50 (&gt;100K)</td><td>0,50 · 2,50</td><td>Adaptive</td><td><code>medium</code></td><td>La más rápida</td></tr>
+    </tbody>
+  </table></div>
+  <p>Los cuatro tienen 1 M de contexto, 128K de salida máxima y corte de conocimiento fiable en junio de 2026. Su retirada no será antes de septiembre–noviembre de 2027.</p>
+  <h4>Para qué sirve cada uno, según la documentación</h4>
+  <dl class="glossary">
+    <dt>Opus 5.5</dt><dd><strong>Punto de partida recomendado</strong> para la mayoría de cargas: agentes de código y trabajo de conocimiento.</dd>
+    <dt>Fable 5.2</dt><dd>Razonamiento muy exigente y tareas agénticas de horizonte largo, o cuando Opus 5.5 con effort alto no llega en tus evals.</dd>
+    <dt>Sonnet 5.5</dt><dd>El mejor equilibrio entre velocidad e inteligencia: trabajo diario de código, agentes y empresa.</dd>
+    <dt>Haiku 5.5</dt><dd>Alto volumen y baja latencia: clasificación, extracción, <em>routing</em>, filtros de seguridad (<em>harmlessness screens</em>) y subagentes lectores.</dd>
+  </dl>
+  <div class="callout trap"><p>El precio de Haiku 5.5 tiene letra pequeña: 0,10 / 0,50 $ solo mientras el prompt no pase de 100K tokens. Por encima, sube a 0,50 / 2,50 $. En los demás modelos actuales no hay recargo por contexto largo.</p></div>
+  <h4>Otros datos de precio</h4>
+  <ul>
+    <li>Siguen disponibles modelos anteriores: Fable 5.1/5 (10/50), Opus 5 y 4.8/4.7/4.6/4.5 (5/25), Sonnet 5 (2/10), Sonnet 4.6 (3/15) y Haiku 4.5 (1/5, con 200K de contexto). Mythos 5.x tiene las capacidades de Fable, pero solo para organizaciones verificadas.</li>
+    <li><em>Fast mode</em> (<code>speed: "fast"</code>): Opus 5.5 a 8/40 y Fable 5.2 a 16/80. No disponible en Batch.</li>
+    <li><code>inference_geo: "us"</code> (residencia de datos en EE. UU., modelos 4.6+): ×1,1 en todo.</li>
+    <li>El system prompt interno de tool use añade 286 tokens en Opus/Sonnet/Haiku 5.5 (con <code>tool_choice</code> <code>auto</code>/<code>none</code>).</li>
+  </ul>
+
+  <h3 id="d5-effort-thinking">5. Effort y adaptive thinking</h3>
+  <h4>Thinking: pensar antes de responder</h4>
+  <p>Los modelos actuales pueden razonar antes de dar la respuesta final. Ese razonamiento son tokens de salida (se pagan como salida) y aparece en bloques <code>thinking</code>. Con <strong>adaptive thinking</strong> (<code>thinking: {"type": "adaptive"}</code>) es el modelo quien decide cuánto pensar según lo difícil que sea la tarea.</p>
+  <ul>
+    <li>En <strong>Opus 5.5 y Fable 5.2</strong> el thinking está <strong>siempre activo</strong>. <code>budget_tokens</code> y <code>thinking: {"type":"disabled"}</code> devuelven 400.</li>
+    <li>Por defecto el texto del razonamiento se omite (<code>display: "omitted"</code>): el bloque llega vacío, <strong>pero se factura igual</strong>. Con <code>display: "summarized"</code> ves un resumen.</li>
+  </ul>
+  <div class="callout trap"><p><code>display: "omitted"</code> no ahorra tokens: solo oculta el texto. Si el razonamiento te sale caro, la palanca es el effort.</p></div>
+
+  <h4>Effort: cuánto esfuerzo pones</h4>
+  <p><code>output_config.effort</code> controla la profundidad del razonamiento y el gasto total de tokens. Tiene cinco niveles: <code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code> y <code>max</code>.</p>
+  <p class="analogy">Es como decirle a un consultor cuánto tiempo dedicar: «échale un vistazo» (<code>low</code>) o «estúdialo a fondo» (<code>xhigh</code>). Para una pregunta trivial, el estudio a fondo solo encarece la factura.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Nivel</th><th>Cuándo</th></tr></thead>
+    <tbody>
+      <tr><td><code>low</code></td><td>Chat, clasificación, subagentes simples.</td></tr>
+      <tr><td><code>medium</code></td><td>Por defecto en Opus 5.5 y Haiku 5.5.</td></tr>
+      <tr><td><code>high</code> / <code>xhigh</code></td><td>Código y tareas agénticas largas. <code>high</code> es el defecto de Fable 5.2 y Sonnet 5.5.</td></tr>
+      <tr><td><code>max</code></td><td>Solo si las evals muestran que hay margen de mejora.</td></tr>
+    </tbody>
+  </table></div>
+  <p>El lab 01 usa <code>low</code> porque la pregunta es sencilla:</p>
+  <figure class="code"><figcaption>Java · Lab01BasicoStreaming</figcaption><pre><code>.outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.LOW).build())</code></pre></figure>
+  <div class="callout exam"><p>El effort por defecto <strong>no</strong> es <code>high</code> en todos los modelos: en Opus 5.5 y Haiku 5.5 es <code>medium</code>. Un equipo que migra a Opus 5.5 sin configurarlo y nota una caída de calidad en tareas agénticas complejas debe fijar <code>high</code> o <code>xhigh</code> explícitamente (Q080). Y al revés: si Opus 5.5 piensa demasiado en clasificaciones sencillas, baja el effort (por ejemplo a <code>low</code>) en esas rutas, no uses <code>budget_tokens</code> ni <code>disabled</code>, que dan 400 (Q079).</p></div>
+  <div class="callout tip"><p>Cambiar el effort o la configuración de thinking a mitad de una conversación invalida la caché de los mensajes. Decide el nivel por ruta o por tipo de tarea, no turno a turno.</p></div>
+
+  <h3 id="d5-elegir">6. Elegir el nivel de modelo</h3>
+  <p>La recomendación de la documentación es concreta:</p>
+  <ol class="flow">
+    <li>Empieza por <strong>Opus 5.5</strong>.</li>
+    <li>Mide con tus evals la calidad, la latencia y el coste.</li>
+    <li>Prueba a abaratar: effort más bajo, luego Sonnet 5.5 o Haiku 5.5.</li>
+    <li>Compara el <strong>coste por tarea completada</strong>, no por petición.</li>
+    <li>Si Opus 5.5 con effort alto no llega a la calidad, sube a Fable 5.2.</li>
+  </ol>
+  <h4>Coste por tarea, no por petición</h4>
+  <p>Un modelo barato que necesita tres intentos, o un agente que da el doble de vueltas, puede salir más caro que un modelo caro que acierta a la primera. Lo que importa es cuánto cuesta terminar el trabajo bien.</p>
+  <h4>Antes de montar una cascada</h4>
+  <p>Una idea habitual es la cascada: Haiku para lo fácil, Sonnet para lo medio, Opus para lo difícil. Antes de construirla, la documentación aconseja <strong>medir el modelo capaz con effort bajo</strong> en las mismas tareas. Suele igualar a modelos anteriores con effort alto y, al ser un solo modelo, comparte una sola caché (las cachés son por modelo) (Q089).</p>
+  <h4>Restricciones que mandan</h4>
+  <p>A veces la elección la decide un requisito, no la calidad:</p>
+  <ul>
+    <li><strong>Latencia máxima</strong> (por ejemplo, p95 de 2 s).</li>
+    <li><strong>Coste por petición</strong> o por conversación.</li>
+    <li><strong>Residencia de datos</strong>: <code>inference_geo: "us"</code>, con ×1,1.</li>
+    <li><strong>Plataforma</strong>: Bedrock, Vertex o Foundry, donde funciones y precios cambian.</li>
+    <li><strong>ZDR</strong> (<em>zero data retention</em>).</li>
+  </ul>
+  <div class="callout exam"><p>Escenarios típicos. Un clasificador de intención con 3 M de mensajes al día, latencia muy baja y evals que muestran calidad suficiente con el modelo pequeño: Haiku 5.5 con effort bajo y salida estructurada (Q077). Un agente de código que con Sonnet 5.5 no llega al umbral: Opus 5.5 con <code>high</code>/<code>xhigh</code> y, si aún no llega, Fable 5.2, comparando coste por tarea completada (Q078).</p></div>
+
+  <h3 id="d5-releases">7. Planificar cambios de modelo</h3>
+  <p>Como los IDs actuales son snapshots fijos (dominio 2), un modelo nuevo no entra en tu producción solo: cambiar de modelo es un <strong>despliegue</strong> que decides tú. Y como el comportamiento puede cambiar entre versiones, se trata como cualquier cambio de riesgo.</p>
+  <ol class="flow">
+    <li><strong>Regresión</strong>: ejecuta la suite de evals (golden set y jueces LLM calibrados) con el modelo nuevo y compara calidad, coste y latencia con la línea base.</li>
+    <li><strong>Cambios de API</strong>: revisa qué rechaza el modelo nuevo. Por ejemplo, Opus 5.5 rechaza <code>tool_choice</code> forzado y <code>budget_tokens</code>.</li>
+    <li><strong>Prompts</strong>: los prompts escritos para modelos viejos pueden ser demasiado prescriptivos para uno nuevo; revísalos.</li>
+    <li><strong>Coste</strong>: vuelve a medir los tokens con <code>count_tokens</code> (tokenizador nuevo en 4.7+).</li>
+    <li><strong>Despliegue gradual</strong>: canary o A/B, con el modelo anterior como <em>rollback</em>.</li>
+    <li><strong>Calendario</strong>: vigila las fechas de retirada de los modelos que usas.</li>
+  </ol>
+  <div class="callout trap"><p>Respuestas trampa (Q081): cambiar todos los entornos a la vez, no revisar los prompts «porque el modelo nuevo es mejor» y usar un alias que se mueva solo.</p></div>
+
+  <h3 id="d5-diagnostico">8. Diagnosticar el coste</h3>
+  <p>El coste de una petición tiene dos partes: tokens de entrada × precio de entrada y tokens de salida × precio de salida. Antes de optimizar, mira el informe de uso y busca qué domina. Cada factor tiene su remedio:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Si domina…</th><th>Aplica…</th></tr></thead>
+    <tbody>
+      <tr><td>La <strong>entrada repetida</strong> (el mismo bloque de instrucciones, catálogo o documento en cada petición)</td><td>Prompt caching.</td></tr>
+      <tr><td>La <strong>salida</strong> (sobre todo razonamiento en tareas sencillas)</td><td>Effort más bajo, respuestas más cortas, modelo más barato.</td></tr>
+      <tr><td>Trabajo <strong>no urgente</strong></td><td>Batch API (−50 %).</td></tr>
+      <tr><td><strong>Demasiados turnos</strong> de un agente</td><td>Mejores tools y prompt, menos iteraciones.</td></tr>
+    </tbody>
+  </table></div>
+  <h4>El orden recomendado</h4>
+  <p>Primero las <strong>victorias gratis</strong>, que no cambian el comportamiento: caché, higiene de los tokens de entrada, bucles eficientes y batch. Después, los <strong>compromisos</strong>, que pueden cambiar la calidad: bajar el effort o cambiar de modelo.</p>
+  <div class="callout exam"><p>Informe de uso: el 85 % del coste es entrada y el 90 % de esa entrada es el mismo bloque de instrucciones y catálogo. La optimización con más impacto es cachear ese bloque (Q083). Reducir <code>max_tokens</code> o bajar el effort atacan la salida, que aquí es lo de menos.</p></div>
+
+  <h3 id="d5-caching">9. Prompt caching: qué es y cómo funciona</h3>
+  <p>Recuerda que la API no tiene estado: cada petición reenvía el system prompt, las tools, los documentos y el historial. Si 10 000 de tus 10 500 tokens son idénticos en cada petición, estás pagando y procesando lo mismo una y otra vez. El <strong>prompt caching</strong> guarda en el servidor el trabajo ya hecho con ese prefijo, para que las siguientes peticiones lo lean a una fracción del precio.</p>
+  <p class="analogy">Es como un profesor que cada día empieza la clase repasando el temario completo. Con caché, el temario ya está escrito en la pizarra desde ayer: solo explica la pregunta nueva. Pero si alguien cambia una sola letra del principio de la pizarra, hay que borrarla y escribirla entera otra vez.</p>
+  <h4>La regla de oro: coincidencia exacta del prefijo</h4>
+  <p>La caché funciona por <strong>prefijo</strong>: el contenido desde el principio de la petición hasta un punto marcado tiene que ser <strong>idéntico, byte a byte</strong>, al de una petición anterior. El orden de la petición es siempre:</p>
+  <p><code>tools</code> → <code>system</code> → <code>messages</code></p>
+  <p>Un solo byte distinto antes del punto marcado y no hay acierto. Por eso lo estable va primero y lo variable al final.</p>
+  <h4>Breakpoints</h4>
+  <p>Un <strong>breakpoint</strong> es un bloque marcado con <code>cache_control: {"type": "ephemeral"}</code> (es el único tipo). Le dice a la API: «guarda el prefijo hasta aquí». Hay dos formas de usarlo:</p>
+  <dl class="glossary">
+    <dt>Explícita</dt><dd>Marcas <code>cache_control</code> en bloques concretos (un bloque de system, un documento, un mensaje). <strong>Máximo 4 breakpoints</strong> por petición.</dd>
+    <dt>Automática</dt><dd>Pones <code>cache_control</code> en el nivel superior de la petición y el breakpoint avanza solo con la conversación.</dd>
+  </dl>
+  <p>Detalles del mecanismo:</p>
+  <ul>
+    <li><strong>Las escrituras solo ocurren en breakpoints.</strong> Cada breakpoint busca hacia atrás hasta <strong>20 posiciones</strong> (<em>lookback</em>) entradas escritas antes.</li>
+    <li>Se puede cachear: tools, bloques de system, texto, imágenes y documentos en turnos <code>user</code>, y <code>tool_use</code>/<code>tool_result</code>. Los bloques <code>thinking</code> no llevan <code>cache_control</code>, pero se cachean como parte del prefijo.</li>
+    <li><strong>Mínimo cacheable</strong>: 512 tokens en Fable 5.x, Opus 5.5/5, Sonnet 5.5 y Haiku 5.5; 1 024 en Opus 4.8, Sonnet 5 y Sonnet 4.6; 2 048 en Opus 4.7; 4 096 en Opus 4.6/4.5 y Haiku 4.5. Por debajo <strong>no se cachea y no da error</strong>: los dos contadores de caché salen a 0 (Q076).</li>
+    <li>Aislamiento: la caché es por organización y, en la Claude API, Platform on AWS y Foundry, por workspace. Y es <strong>por modelo</strong>: cambiar de modelo la pierde.</li>
+    <li><strong>Concurrencia</strong>: la entrada solo existe cuando empieza la primera respuesta. Si lanzas 50 peticiones idénticas a la vez, ninguna acierta; espera a que empiece la primera.</li>
+    <li><strong>Precalentar</strong>: una petición con <code>max_tokens: 0</code> escribe la caché sin generar. No vale con streaming, batch, thinking explícito, salida estructurada ni <code>tool_choice</code> forzado.</li>
+  </ul>
+
+  <h3 id="d5-breakpoints">10. Dónde poner los breakpoints: simple, por capas y deslizante</h3>
+  <p>Colocar bien los breakpoints es lo que más pregunta el examen sobre caché. La idea: agrupa el contenido según <strong>cada cuánto cambia</strong> y pon un breakpoint al final de cada grupo.</p>
+  <figure class="code"><figcaption>Esquema · colocación de breakpoints por cadencia de cambio</figcaption><pre><code>[tools (estáticas)][system (estático)] ◄ BP1  ── cambia: nunca / por despliegue
+[documento del cliente / política]    ◄ BP2  ── cambia: unas veces al día
+[historial de la conversación]        ◄ BP3  ── rolling: muévelo al último turno cada vez
+[pregunta actual del usuario]               ── NUNCA pongas aquí el único breakpoint</code></pre></figure>
+  <dl class="glossary">
+    <dt>Simple (<em>single</em>)</dt><dd>Un breakpoint al final del prefijo estable. Sirve cuando solo hay dos partes: lo fijo y la pregunta.</dd>
+    <dt>Por capas (<em>layered</em>)</dt><dd>Un breakpoint por cadencia de cambio: tools y system (estáticos), documento por cliente, historial. Cada capa se reutiliza a su ritmo.</dd>
+    <dt>Deslizante (<em>rolling</em>)</dt><dd>En chats y agentes, mueves el breakpoint al último mensaje en cada turno, para que el siguiente turno lea todo el historial anterior. La caché automática lo hace sola (Q086).</dd>
+  </dl>
+  <h4>Por capas en Java</h4>
+  <p>El lab 04 pone BP1 tras el system estable y BP2 tras la política del cliente. La pregunta queda fuera, sin breakpoint:</p>
+  <figure class="code"><figcaption>Java · Lab04PromptCaching</figcaption><pre><code>CacheControlEphemeral bp = CacheControlEphemeral.builder().build();
+MessageCreateParams params = MessageCreateParams.builder()
+        .model(MODEL)
+        .maxTokens(512L)
+        .systemOfTextBlockParams(List.of(
+                TextBlockParam.builder().text(SYSTEM_ESTABLE).cacheControl(bp).build()))      // BP1
+        .addUserMessageOfContentBlockParams(List.of(
+                ContentBlockParam.ofText(TextBlockParam.builder().text(POLITICA).cacheControl(bp).build()), // BP2
+                ContentBlockParam.ofText(TextBlockParam.builder().text(pregunta).build())))  // variable, sin BP
+        .build();</code></pre></figure>
+  <p>La caché automática es todavía más sencilla: un <code>cache_control</code> en el nivel superior de la petición.</p>
+  <figure class="code"><figcaption>JSON · caché automática (nivel superior)</figcaption><pre><code>{
+  "model": "claude-opus-5-5",
+  "max_tokens": 1024,
+  "cache_control": {"type": "ephemeral"},
+  "system": "…",
+  "messages": [ … ]
+}</code></pre></figure>
+  <div class="callout exam"><p><strong>Pregunta de muestra 2 de la guía</strong> (y Q074): un servicio manda siempre el mismo system prompt y las mismas tools (miles de tokens), luego una política del cliente que cambia unas veces al día y al final la pregunta. Hay un único breakpoint, <strong>después de la pregunta</strong>. Casi no hay lecturas de caché. La solución es poner un breakpoint tras system y tools y otro tras la política. Con el breakpoint detrás de la pregunta, cada prefijo es distinto y nunca se reutiliza. Alargar el TTL no sirve (las entradas nunca coinciden), cambiar a un modelo más pequeño altera la calidad y acortar el prompt ahorra poco.</p></div>
+  <div class="callout trap"><p>El error más típico es poner el único breakpoint después de la pregunta del usuario. Y pensar que alargar el TTL arregla un prefijo que nunca coincide: el TTL decide cuánto vive una entrada, no si coincide.</p></div>
+
+  <h3 id="d5-caching-precios">11. TTL, precios y cómo leer <code>usage</code></h3>
+  <h4>TTL: cuánto dura una entrada</h4>
+  <ul>
+    <li>Por defecto, <strong>5 minutos</strong>. Opcionalmente, <code>"ttl": "1h"</code>.</li>
+    <li>El tiempo cuenta desde el <strong>inicio</strong> de la petición que escribe o lee.</li>
+    <li>Cada acierto <strong>renueva</strong> el TTL sin coste. Con tráfico constante, una entrada de 5 minutos vive indefinidamente.</li>
+    <li>Si mezclas TTL, las entradas de 1 h van <strong>antes</strong> que las de 5 min en el prefijo.</li>
+  </ul>
+  <figure class="code"><figcaption>JSON · breakpoint con TTL de 1 hora</figcaption><pre><code>{"type": "text", "text": "…", "cache_control": {"type": "ephemeral", "ttl": "1h"}}</code></pre></figure>
+
+  <h4>Multiplicadores de precio</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Operación</th><th>Multiplicador sobre el precio de entrada</th><th>Opus 5.5 ($/MTok)</th></tr></thead>
+    <tbody>
+      <tr><td>Entrada normal</td><td>1×</td><td>4</td></tr>
+      <tr><td>Escritura en caché, TTL 5 min</td><td>1,25×</td><td>5</td></tr>
+      <tr><td>Escritura en caché, TTL 1 h</td><td>2×</td><td>8</td></tr>
+      <tr><td>Lectura de caché</td><td>0,1× estándar · <strong>0,05×</strong> en Opus 5.5 y Sonnet 5.5 · <strong>0,025×</strong> en Fable 5.2/5.1</td><td>0,20</td></tr>
+    </tbody>
+  </table></div>
+  <p>Los breakpoints en sí no cuestan nada. La caché es rentable tras <strong>1 lectura</strong> con TTL de 5 min y tras <strong>2 lecturas</strong> con TTL de 1 h. Comprobación con el multiplicador estándar, en unidades de «una entrada a precio normal»:</p>
+  <ul>
+    <li>Dos peticiones sin caché: 1 + 1 = 2. Con TTL de 5 min: 1,25 + 0,1 = 1,35. Ya compensa.</li>
+    <li>Con TTL de 1 h, dos peticiones: 2 + 0,1 = 2,1, más que 2. Tres peticiones: 2 + 0,1 + 0,1 = 2,2 frente a 3. Compensa desde la segunda lectura.</li>
+  </ul>
+
+  <h4>Cómo leer <code>usage</code></h4>
+  <dl class="glossary">
+    <dt><code>cache_creation_input_tokens</code></dt><dd>Lo que esta petición ha escrito en caché (pagado a 1,25× o 2×).</dd>
+    <dt><code>cache_read_input_tokens</code></dt><dd>Lo que ha leído de caché (pagado a 0,1×, 0,05× o 0,025×).</dd>
+    <dt><code>input_tokens</code></dt><dd>Solo lo que va <strong>después del último breakpoint</strong>, a precio normal. No es el total.</dd>
+  </dl>
+  <p>Total de entrada = <code>cache_read</code> + <code>cache_creation</code> + <code>input_tokens</code>. El lab 04 calcula el coste de entrada de cada petición con esos tres números:</p>
+  <figure class="code"><figcaption>Java · Lab04PromptCaching</figcaption><pre><code>Usage u = preguntar(client, q).usage();
+long escrito = u.cacheCreationInputTokens().orElse(0L);
+long leido = u.cacheReadInputTokens().orElse(0L);
+double coste = PRECIO_INPUT * (u.inputTokens() + escrito * 1.25 + leido * 0.05);</code></pre></figure>
+  <p>Lo esperado: la primera petición escribe (<code>escrito</code> alto, <code>leído</code> a 0) y las siguientes, dentro de los 5 minutos, leen (<code>escrito</code> a 0, <code>leído</code> alto). Recuerda además que las lecturas de caché <strong>no cuentan</strong> para el límite ITPM (dominio 2).</p>
+
+  <h3 id="d5-invalidadores">12. Invalidadores y verificación</h3>
+  <p>Si <code>cache_read_input_tokens</code> sale a 0 una y otra vez, algo cambia en el prefijo o el prefijo no llega al mínimo. Cambiar algo de un nivel invalida ese nivel y todos los posteriores:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Cambio</th><th>tools</th><th>system</th><th>messages</th></tr></thead>
+    <tbody>
+      <tr><td>Definiciones de tools</td><td>❌</td><td>❌</td><td>❌</td></tr>
+      <tr><td>Activar web search o citations, cambiar <code>speed</code></td><td>✅</td><td>❌</td><td>❌</td></tr>
+      <tr><td><code>tool_choice</code>, añadir o quitar imágenes</td><td>✅</td><td>✅</td><td>❌</td></tr>
+      <tr><td>Parámetros de thinking, <code>effort</code></td><td>depende del modelo</td><td>depende</td><td>❌</td></tr>
+    </tbody>
+  </table></div>
+  <p>(✅ = la caché de ese nivel se conserva; ❌ = se invalida.)</p>
+  <h4>Invalidadores silenciosos</h4>
+  <ul>
+    <li>Un <strong>timestamp</strong> en el system prompt («Fecha y hora actual: {now}»): cambia en cada petición. Muévelo detrás del último breakpoint (Q075).</li>
+    <li>IDs de petición dentro del prompt.</li>
+    <li><strong>JSON con claves sin ordenar</strong>: el mismo objeto serializado en otro orden es otro texto.</li>
+    <li>Una <strong>lista de tools que cambia</strong> según el estado: las tools van primero, así que invalidan tools, system y messages (Q087).</li>
+    <li>Cambiar de modelo.</li>
+  </ul>
+  <div class="callout tip"><p>Diagnóstico en dos pasos: si <code>cache_read</code> es 0 siempre, busca primero algo que varíe antes del breakpoint; si no lo hay, comprueba que el prefijo supera el mínimo cacheable del modelo.</p></div>
+
+  <h3 id="d5-batch-presupuestos">13. Batch y presupuestos de tokens</h3>
+  <h4>Batch</h4>
+  <p>La Batch API (dominio 2) cobra un <strong>−50 %</strong> en entrada y salida a cambio de no responder al momento. El descuento <strong>se apila</strong> con la caché. Precios batch: Opus 5.5 a 2/10, Sonnet 5.5 a 1/5, Haiku 5.5 a 0,05/0,25 $/MTok.</p>
+  <div class="callout exam"><p>En batch usa caché con TTL de <strong>1 hora</strong>: un lote puede tardar más de 5 minutos en procesarse y las entradas de 5 min caducarían entre peticiones. Ni <code>max_tokens: 0</code> ni streaming están disponibles en batch (Q085).</p></div>
+  <h4>Presupuestos de tokens</h4>
+  <dl class="glossary">
+    <dt><code>max_tokens</code></dt><dd>Tope duro por respuesta. El modelo no lo ve; si se alcanza, corta.</dd>
+    <dt><em>Task budgets</em> (beta)</dt><dd><code>output_config.task_budget</code>. El modelo <strong>ve</strong> una cuenta atrás y se autorregula para terminar dentro del presupuesto. Mínimo 20 000 tokens.</dd>
+    <dt>Límites de gasto</dt><dd><em>Spend limits</em> por organización y por workspace, para cortar el gasto a nivel de cuenta.</dd>
+  </dl>
+  <p>La diferencia clave: <code>max_tokens</code> corta sin avisar al modelo; el <em>task budget</em> le informa para que se organice.</p>
+
+  <h3 id="d5-ejemplos">14. Cuantificar el ahorro: ejemplos resueltos</h3>
+  <p>El examen pide «cuantificar el efecto» de una optimización. Siempre es la misma cuenta: tokens × precio por millón, separando entrada normal, escritura, lectura y salida. Los ejemplos usan Opus 5.5 (entrada 4 $, salida 20 $, escritura 5 min 5 $, lectura 0,20 $ por MTok).</p>
+
+  <h4>Ejemplo 1 · Prefijo reutilizado (Q084)</h4>
+  <p>Un prefijo de 100 000 tokens se reutiliza 1 000 veces dentro del TTL de 5 minutos.</p>
+  <ul>
+    <li>Sin caché: 100 000 × 1 000 = 100 M tokens × 4 $/M = <strong>400 $</strong>.</li>
+    <li>Con caché: una escritura, 100 000 × 5 $/M = 0,50 $, más lecturas, ≈100 M × 0,20 $/M ≈ 20 $. Total ≈ <strong>20,50 $</strong>.</li>
+  </ul>
+  <p>Un ahorro de alrededor del 95 % en esa parte de la entrada.</p>
+
+  <h4>Ejemplo 2 · Servicio por horas (chuleta del kit)</h4>
+  <p>Prompt de 10 000 tokens fijos y 500 variables, 1 000 peticiones por hora y 300 tokens de salida.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Concepto</th><th>Sin caché</th><th>Con caché 5 min</th></tr></thead>
+    <tbody>
+      <tr><td>Parte fija</td><td>10 000 × 1 000 × 4 $/M = 40 $</td><td>Lectura: 10 000 × 1 000 × 0,20 $/M = 2 $</td></tr>
+      <tr><td>Parte variable</td><td>500 × 1 000 × 4 $/M = 2 $</td><td>500 × 1 000 × 4 $/M = 2 $</td></tr>
+      <tr><td>Escrituras</td><td>—</td><td>Despreciables (≈ una cada pocos minutos)</td></tr>
+      <tr><td>Salida</td><td>300 × 1 000 × 20 $/M = 6 $</td><td>6 $</td></tr>
+      <tr><td><strong>Total</strong></td><td><strong>48 $/h</strong></td><td><strong>≈10 $/h (−79 %)</strong></td></tr>
+    </tbody>
+  </table></div>
+  <p>Si además el trabajo fuese diferible, con Batch pagarías la mitad: ≈5 $/h.</p>
+
+  <h4>Ejemplo 3 · El breakpoint mal colocado sale más caro que no tener caché</h4>
+  <p>El escenario de la muestra 2 con números de Q074: tools y system de 8 000 tokens, política de 20 000 y una pregunta de, digamos, 100 tokens.</p>
+  <ul>
+    <li><strong>Sin caché</strong>: 28 100 × 4 $/M ≈ 0,112 $ por petición.</li>
+    <li><strong>Un breakpoint tras la pregunta</strong>: cada petición tiene un prefijo nuevo, así que escribe los 28 100 tokens a 1,25×: 28 100 × 5 $/M ≈ 0,141 $. <strong>Un 25 % más caro</strong> que no cachear, y sin una sola lectura.</li>
+    <li><strong>Por capas, ambas capas en caché</strong>: lectura de 28 000 × 0,20 $/M = 0,0056 $ más la pregunta, 100 × 4 $/M = 0,0004 $. Total ≈ <strong>0,006 $</strong>, unas 19 veces menos.</li>
+    <li><strong>Por capas, justo después de cambiar la política</strong>: lectura de BP1, 8 000 × 0,20 $/M = 0,0016 $, más escritura de BP2, 20 000 × 5 $/M = 0,10 $, más la pregunta, 0,0004 $. Total ≈ 0,102 $. Incluso la petición que reescribe sale algo más barata que sin caché, porque la capa fija se sigue leyendo.</li>
+  </ul>
+
+  <h4>Ejemplo 4 · Batch en un modelo pequeño</h4>
+  <p>Clasificar 60 000 tickets de unos 500 tokens con Haiku 5.5, con 10 tokens de salida cada uno:</p>
+  <ul>
+    <li>Tiempo real: entrada 30 M × 0,10 $/M = 3 $; salida 0,6 M × 0,50 $/M = 0,30 $. Total 3,30 $.</li>
+    <li>Batch: entrada 30 M × 0,05 $/M = 1,50 $; salida 0,6 M × 0,25 $/M = 0,15 $. Total <strong>1,65 $</strong>.</li>
+  </ul>
+
+  <h4>Ejemplo 5 · Cuando domina la salida</h4>
+  <p>Si el coste lo dominan los tokens de salida de razonamiento en tareas sencillas, la palanca es el effort. Las cifras siguientes son <strong>hipotéticas</strong>, para practicar la cuenta (mide las tuyas): si bajar de <code>medium</code> a <code>low</code> reduce la salida media de 2 000 a 500 tokens en 10 000 peticiones diarias con Opus 5.5, pasas de 20 M × 20 $/M = 400 $ a 5 M × 20 $/M = 100 $ al día. Solo es válido si tus evals confirman que la calidad se mantiene. La caché no ayuda aquí: solo abarata la entrada.</p>
+
+  <div class="callout tip"><p>Para calcular rápido: precio por millón × millones de tokens. Separa siempre entrada normal, escritura, lectura y salida, y aplica cada multiplicador a su parte. La caché solo toca la entrada; el effort, sobre todo la salida; el batch, ambas.</p></div>
+
+  <div class="checks">
+    <h4>Autoevaluación</h4>
+    <details class="check"><summary>Un asistente de políticas envía tools y system (8 000 tokens, estables), luego un documento por cliente (20 000 tokens, cambia unas veces al día) y la pregunta. Hay un breakpoint tras la pregunta y <code>cache_read_input_tokens</code> siempre es 0. ¿Qué haces?</summary><p>Caché por capas: un breakpoint tras tools y system y otro tras el documento. Con el breakpoint detrás de la pregunta, el prefijo cambia en cada petición y nunca hay lecturas; además cada petición paga una escritura a 1,25×. Subir el TTL no arregla un prefijo que no coincide.</p></details>
+    <details class="check"><summary>Activas prompt caching y <code>cache_read_input_tokens</code> sigue en 0. El system prompt empieza con «Fecha y hora actual: {now}». ¿Qué ocurre?</summary><p>El timestamp cambia el prefijo en cada petición e invalida la caché. Hay que moverlo detrás del último breakpoint (por ejemplo, al mensaje del usuario).</p></details>
+    <details class="check"><summary>Marcas con <code>cache_control</code> un system prompt de 300 tokens en Opus 5.5. No hay error, pero tampoco aciertos. ¿Por qué?</summary><p>Está por debajo del mínimo cacheable de Opus 5.5 (512 tokens). Por debajo del mínimo no se cachea y la API no da error: los dos contadores de caché salen a 0.</p></details>
+    <details class="check"><summary>¿Cuánto cuesta, aproximadamente, la entrada de un prefijo de 100 000 tokens reutilizado 1 000 veces en Opus 5.5 dentro del TTL de 5 min, con y sin caché?</summary><p>Sin caché, unos 400 $ (100 M × 4 $/M). Con caché, unos 20,50 $: 0,50 $ de una escritura (100 000 × 5 $/M) y unos 20 $ de lecturas (≈100 M × 0,20 $/M).</p></details>
+    <details class="check"><summary>Un equipo migra a Opus 5.5 sin configurar el effort y nota menos calidad en tareas agénticas complejas. ¿Qué explica el cambio?</summary><p>El effort por defecto de Opus 5.5 es <code>medium</code> (como Haiku 5.5), no <code>high</code>. Hay que fijar <code>high</code> o <code>xhigh</code> en <code>output_config.effort</code> para esas rutas.</p></details>
+    <details class="check"><summary>Opus 5.5 piensa demasiado en clasificaciones sencillas y el coste de salida se dispara. Las evals dicen que la calidad se mantiene con menos razonamiento. ¿Qué palanca usas?</summary><p>Bajar <code>output_config.effort</code> (por ejemplo a <code>low</code>) en esas rutas. <code>budget_tokens</code> y <code>thinking: disabled</code> devuelven 400 en Opus 5.5, y <code>display: "omitted"</code> solo oculta el texto: se factura igual.</p></details>
+    <details class="check"><summary>El mismo prompt devuelve formulaciones distintas y antes se «arreglaba» con <code>temperature=0</code>. ¿Qué haces ahora?</summary><p><code>temperature</code> ya no existe en la API <code>2026-10-21</code> (400). Para más consistencia: instrucciones y criterios explícitos con ejemplos, salida estructurada con esquema, effort adecuado y evals con varias muestras por caso.</p></details>
+    <details class="check"><summary>Un trabajo nocturno en Batch reutiliza un prefijo común, pero los aciertos de caché son bajos. ¿Qué ajuste recomienda la documentación?</summary><p>Usar TTL de 1 hora, porque un lote puede tardar más de 5 minutos en procesarse. El descuento de batch (−50 %) se apila con el de la caché.</p></details>
+    <details class="check"><summary>Sale un modelo nuevo y tu producción tiene el ID fijado. ¿Qué dos pasos forman parte de una planificación correcta?</summary><p>Ejecutar la regresión (golden set y jueces calibrados) con el modelo nuevo, comparando calidad, coste y latencia con la línea base; y desplegar gradualmente (canary) con el modelo anterior como rollback. Revisa también los cambios de API y los prompts, y vuelve a medir los tokens si cambia el tokenizador.</p></details>
+    <details class="check"><summary>Para un soporte con latencia p95 de 2 s, el equipo propone una cascada Haiku 5.5 → Sonnet 5.5 → Opus 5.5. ¿Qué aconseja la documentación antes?</summary><p>Medir primero el modelo capaz con effort bajo en las mismas tareas: a menudo iguala el resultado, y un solo modelo comparte una única caché (las cachés son por modelo). Compara siempre el coste por tarea completada.</p></details>
+  </div>
+  <p class="sources">Labs Java: <code>Lab04PromptCaching</code>, <code>Lab01BasicoStreaming</code>, <code>Lab05Batch</code> · Preguntas del banco: Q074–Q089 · Docs: <a href="https://platform.claude.com/docs/en/models/overview">Modelos</a> · <a href="https://platform.claude.com/docs/en/about-claude/models/choosing-a-model">Elegir modelo</a> · <a href="https://platform.claude.com/docs/en/about-claude/pricing">Precios</a> · <a href="https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence">Coste e inteligencia</a> · <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Prompt caching</a> · <a href="https://platform.claude.com/docs/en/build-with-claude/thinking">Thinking</a> · <a href="https://platform.claude.com/docs/en/build-with-claude/effort">Effort</a> · <a href="https://platform.claude.com/docs/en/build-with-claude/token-counting">Token counting</a> · <a href="https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/increase-consistency">Consistencia</a> · <a href="https://platform.claude.com/docs/en/about-claude/models/migration-guide">Migraciones</a> · <a href="https://platform.claude.com/docs/en/about-claude/model-deprecations">Retiradas</a></p>
+</section>

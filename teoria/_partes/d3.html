@@ -1,0 +1,468 @@
+<section class="domain" id="d3" data-tramo="4">
+  <header class="domain-head">
+    <span class="kicker">Dominio 3 · 8 % del examen · ≈5 preguntas</span>
+    <h2>Claude Code</h2>
+    <p class="lede">Claude Code es el agente de Anthropic que trabaja sobre tu repositorio: lee código, edita ficheros y ejecuta comandos. El dominio evalúa dos cosas: saber operarlo (sesiones, CLAUDE.md, settings, permisos, modo headless) y elegir, escribir y distribuir la extensión adecuada para un flujo de equipo.</p>
+  </header>
+
+  <div class="callout tip"><p>En la guía anterior este dominio pesaba un 3,1 %; en la v1.1 sube al 8 %. Además, Claude Code reaparece en D2 (CLAUDE.md, <code>settings.json</code>, CI) y en D7 (hooks y permisos). Cuenta con que pesa bastante más de lo que dice su porcentaje.</p></div>
+
+  <h3 id="d3-que-es">1. Qué es Claude Code y dónde se usa</h3>
+  <p>En D1 viste qué es un agente: un bucle en el que el modelo pide herramientas, tu código las ejecuta y le devuelve el resultado, hasta que termina la tarea. También viste que el <strong>Claude Agent SDK</strong> es «el <em>harness</em> de Claude Code como librería». Claude Code es ese mismo harness empaquetado como producto: un agente ya montado, con herramientas para leer y editar ficheros (<code>Read</code>, <code>Edit</code>, <code>Write</code>), buscar (<code>Glob</code>, <code>Grep</code>), ejecutar comandos (<code>Bash</code>) y conectarse a servidores MCP (D8).</p>
+  <p class="analogy">Es como un compañero de equipo muy rápido sentado en tu terminal: puede tocar lo mismo que tú, así que conviene darle un manual del proyecto (CLAUDE.md), unas normas de la casa (settings y permisos) y algún guardia en la puerta (hooks).</p>
+
+  <h4>Superficies</h4>
+  <p>El examen pide saber operarlo «en CLI, escritorio, IDE, web y móvil». Todas comparten el mismo agente, pero no todas leen la misma configuración:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Superficie</th><th>Dónde corre</th><th>Qué configuración lee</th></tr></thead>
+    <tbody>
+      <tr><td>Terminal (CLI, comando <code>claude</code>)</td><td>Tu máquina</td><td>Todos los ámbitos: managed, usuario, proyecto y local</td></tr>
+      <tr><td>Extensión de VS Code o JetBrains</td><td>Tu máquina</td><td>Los mismos settings que la terminal</td></tr>
+      <tr><td>App de escritorio</td><td>Tu máquina</td><td>Los mismos settings que la terminal</td></tr>
+      <tr><td>Web (claude.ai/code) y móvil</td><td>Sesión en la nube</td><td><strong>No</strong> leen tus settings de usuario ni los locales; solo los del repo clonado y los <em>server-managed</em></td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout exam"><p>Si un escenario dice que una regla «funciona en mi terminal pero no en la sesión web», mira dónde está la regla. Si vive en <code>~/.claude/settings.json</code> o en <code>.claude/settings.local.json</code>, la sesión en la nube no la ve: no existe en el repo clonado. Para que llegue a todas partes, va en el <code>.claude/settings.json</code> commiteado o en settings gestionados.</p></div>
+  <div class="callout trap"><p>No confundas la <strong>extensión de Claude Code para JetBrains o VS Code</strong> (el plugin del IDE) con un <strong>plugin de Claude Code</strong>, que es un paquete de skills, agentes, hooks y MCP (sección 12).</p></div>
+
+  <h3 id="d3-sesiones">2. Sesiones: continuar, retomar y compactar</h3>
+  <p>Una <strong>sesión</strong> es una conversación con Claude Code: tus mensajes, sus respuestas y todos los resultados de herramientas. Como viste en D6, todo eso ocupa la ventana de contexto, y cuando se llena de ruido la calidad baja. Claude Code te da herramientas para gestionarlo:</p>
+  <dl class="glossary">
+    <dt><code>/clear</code></dt><dd>Empieza un contexto nuevo. Úsalo al cambiar de tarea o cuando el historial está contaminado por intentos fallidos.</dd>
+    <dt><code>/compact [foco]</code></dt><dd>Resume la conversación para liberar contexto sin perder el hilo. El foco opcional le dice qué conservar.</dd>
+    <dt><code>/resume</code></dt><dd>Retoma una sesión anterior desde dentro de Claude Code.</dd>
+    <dt><code>/rewind</code> · <code>Esc Esc</code></dt><dd>Retrocede a un punto anterior de la conversación.</dd>
+    <dt><code>--continue</code></dt><dd>Al arrancar (también con <code>claude -p</code>): sigue la <strong>última</strong> conversación del directorio.</dd>
+    <dt><code>--resume &lt;session_id&gt;</code></dt><dd>Al arrancar: retoma una sesión <strong>concreta</strong> por su identificador.</dd>
+  </dl>
+  <p>Hay un evento de hook, <code>PreCompact</code>, que salta antes de compactar (sección 10).</p>
+  <div class="callout exam"><p>«Continuar en un segundo paso de CI exactamente la misma conversación del primero» → captura el <code>session_id</code> del JSON del primer paso y usa <code>--resume &lt;session_id&gt;</code>. <code>--continue</code> toma la más reciente del directorio, que en entornos concurrentes puede ser otra. <code>/compact</code> resume la sesión actual; no retoma nada.</p></div>
+  <p>Los criterios de D6 siguen valiendo: si el agente olvida instrucciones porque el contexto está lleno de logs, compacta o delega lo ruidoso en un subagente; si la tarea cambia de tema o se ha contaminado tras varios intentos fallidos, empieza de cero (<code>/clear</code>) con un resumen.</p>
+
+  <h3 id="d3-claude-md">3. CLAUDE.md: el manual del proyecto</h3>
+  <p>Cada sesión empieza sin recordar nada de la anterior. <strong>CLAUDE.md</strong> es un fichero Markdown con instrucciones que Claude Code carga en el contexto al arrancar: comandos de build y test, convenciones de estilo, arquitectura, «siempre haz X». La documentación lo llama <em>memory</em>.</p>
+
+  <h4>Dónde puede estar</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Tipo</th><th>Ubicación</th><th>Alcance</th><th>¿Git?</th></tr></thead>
+    <tbody>
+      <tr><td>Política gestionada</td><td>macOS <code>/Library/Application Support/ClaudeCode/CLAUDE.md</code> · Linux/WSL <code>/etc/claude-code/CLAUDE.md</code> · Windows <code>C:\Program Files\ClaudeCode\CLAUDE.md</code></td><td>Toda la organización. No se puede excluir con <code>claudeMdExcludes</code></td><td>No (lo despliega TI)</td></tr>
+      <tr><td>Usuario</td><td><code>~/.claude/CLAUDE.md</code> (+ <code>~/.claude/rules/</code>)</td><td>Tú, en todos tus proyectos</td><td>No</td></tr>
+      <tr><td>Proyecto</td><td><code>./CLAUDE.md</code> o <code>./.claude/CLAUDE.md</code> (+ <code>.claude/rules/</code>)</td><td>El equipo</td><td>✅ Sí</td></tr>
+      <tr><td>Local</td><td><code>./CLAUDE.local.md</code></td><td>Tú, solo en este proyecto</td><td>❌ No (en <code>.gitignore</code>)</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>Cómo se combinan: se concatenan, no se sobrescriben</h4>
+  <ol class="flow">
+    <li>Al arrancar, Claude Code carga los CLAUDE.md del directorio de trabajo y de todos los directorios <strong>por encima</strong>.</li>
+    <li>Los de <strong>subdirectorios</strong> (por ejemplo <code>api/CLAUDE.md</code>) se cargan <strong>bajo demanda</strong>, cuando Claude toca ficheros allí.</li>
+    <li>Todos se <strong>concatenan</strong>, del directorio más alto al más cercano. En cada nivel, <code>CLAUDE.local.md</code> va después de <code>CLAUDE.md</code>. Lo más cercano se lee al final.</li>
+  </ol>
+  <div class="callout trap"><p>Creer que <code>api/CLAUDE.md</code> <strong>reemplaza</strong> al raíz al trabajar en <code>api/</code>. No: Claude ve los dos. Si uno dice «usa tabs» y el otro «usa 2 espacios», el comportamiento es impredecible. No hay error ni regla de prioridad que lo resuelva: la solución es quitar la contradicción.</p></div>
+
+  <h4>Imports, rules y buenas prácticas</h4>
+  <ul>
+    <li><strong>Imports</strong>: dentro de un CLAUDE.md, <code>@ruta/fichero</code> incluye otro fichero. La ruta es relativa al fichero que importa, y los imports pueden encadenarse hasta <strong>4 saltos</strong>. Si importas algo de fuera del proyecto, Claude Code pide aprobación.</li>
+    <li><strong>Rules</strong> (<code>.claude/rules/*.md</code>): instrucciones modulares, un fichero por tema. Con un frontmatter <code>paths:</code> (una lista de <em>globs</em>), la regla <strong>solo se carga</strong> cuando Claude trabaja con ficheros que coinciden.</li>
+    <li>Tamaño: menos de <strong>200 líneas</strong> por CLAUDE.md. Los procedimientos largos van a Skills; las reglas de una parte del código, a rules con <code>paths</code>.</li>
+    <li><code>/init</code> genera un CLAUDE.md inicial analizando el repo; <code>/memory</code> abre los ficheros de memoria.</li>
+    <li><code>claudeMdExcludes</code> permite saltarse CLAUDE.md de otros equipos (en un monorepo, por ejemplo), pero nunca el gestionado.</li>
+    <li><em>Auto memory</em>: notas que escribe el propio Claude en <code>MEMORY.md</code>; se cargan las primeras 200 líneas o 25 KB.</li>
+  </ul>
+  <figure class="code"><figcaption>Markdown · .claude/rules/api.md</figcaption><pre><code>---
+paths: ["src/api/**"]
+---
+- Los controladores devuelven siempre un objeto de error estructurado.
+- Nada de lógica de negocio en los controladores.</code></pre></figure>
+  <div class="callout exam"><p>«Una regla de estilo que solo aplica a <code>src/api/**</code> y no debe ocupar contexto en el resto del repo» → fichero en <code>.claude/rules/</code> con <code>paths: ["src/api/**"]</code>. En el CLAUDE.md raíz se cargaría siempre; un hook <code>SessionStart</code> la inyectaría siempre al inicio; un subagente aísla tareas, no reglas de estilo.</p></div>
+  <div class="callout tip"><p>CLAUDE.md <strong>guía</strong>, no <strong>impone</strong>. Es texto en el contexto y el modelo puede no seguirlo (es probabilístico, igual que un system prompt: D6). Lo que no debe ocurrir nunca va en <code>permissions.deny</code> o en un hook. Esta idea vuelve en D7.</p></div>
+
+  <h3 id="d3-settings">4. settings.json: ámbitos y precedencia</h3>
+  <p>Si CLAUDE.md es el manual, <code>settings.json</code> son las normas que Claude Code <strong>aplica</strong> él mismo: permisos, hooks, modelo, variables de entorno, plugins habilitados. Es JSON, no texto para el modelo.</p>
+
+  <h4>Los cinco niveles, de mayor a menor precedencia</h4>
+  <ol class="flow">
+    <li><strong>Managed</strong>: <code>managed-settings.json</code>, MDM o <em>server-managed</em>. Lo despliega la organización y nadie lo sobrescribe.</li>
+    <li><strong>Línea de comandos</strong>: <code>--settings</code> y los flags de la sesión.</li>
+    <li><strong>Local del proyecto</strong>: <code>.claude/settings.local.json</code>. Personal, no se commitea.</li>
+    <li><strong>Proyecto compartido</strong>: <code>.claude/settings.json</code>. Del equipo, se commitea.</li>
+    <li><strong>Usuario</strong>: <code>~/.claude/settings.json</code>. Tuyo, para todos los proyectos.</li>
+  </ol>
+  <p>Para un valor simple (por ejemplo el modelo), gana el nivel más alto que lo defina. Pero las <strong>listas se fusionan</strong>: si el proyecto tiene <code>permissions.allow: ["Bash(npm test *)"]</code> y tu usuario <code>permissions.allow: ["Bash(git status)"]</code>, se aplican las dos.</p>
+  <p class="analogy">Piensa en las normas de un edificio: la ley (managed) manda sobre todo; luego lo que pidas tú hoy en recepción (CLI), tus apaños personales en tu despacho (local), las normas de la planta (proyecto) y tus costumbres de siempre (usuario). Las listas de «cosas permitidas» de cada nivel se suman.</p>
+
+  <h4>Excepciones que caen en el examen</h4>
+  <ul>
+    <li><strong>Workspace trust</strong>: algunas claves de proyecto no se aplican hasta que cada usuario confía en la carpeta: las reglas <code>allow</code>, <code>additionalDirectories</code> y la mayoría de <code>env</code>. En cambio, <code>deny</code> y <code>ask</code> aplican al instante (restringir es seguro; ampliar no).</li>
+    <li><code>defaultMode</code> con <code>auto</code> o <code>bypassPermissions</code> <strong>no tiene efecto</strong> desde settings de proyecto ni local. Así un repo no puede concederse permisos a sí mismo.</li>
+    <li>Algunas claves restrictivas (por ejemplo <code>disableClaudeAiConnectors: true</code>) se respetan desde cualquier ámbito aunque managed diga lo contrario.</li>
+    <li><code>/status</code> muestra qué fuentes de settings se han cargado; <code>claude doctor</code> lista las entradas rechazadas.</li>
+  </ul>
+
+  <h4>Qué se commitea y qué no</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Fichero</th><th>Para qué</th><th>¿Git?</th></tr></thead>
+    <tbody>
+      <tr><td><code>CLAUDE.md</code> o <code>.claude/CLAUDE.md</code></td><td>Instrucciones del equipo</td><td>✅</td></tr>
+      <tr><td><code>.claude/settings.json</code></td><td>Settings del equipo (permisos, hooks, plugins)</td><td>✅</td></tr>
+      <tr><td><code>.claude/rules/</code>, <code>skills/</code>, <code>agents/</code>, <code>commands/</code>, <code>hooks/</code></td><td>Extensiones del proyecto</td><td>✅</td></tr>
+      <tr><td><code>.mcp.json</code></td><td>Servidores MCP de scope <code>project</code> (cada usuario los aprueba)</td><td>✅ (secretos con <code>${VAR}</code>)</td></tr>
+      <tr><td><code>CLAUDE.local.md</code></td><td>Tus instrucciones en este proyecto</td><td>❌</td></tr>
+      <tr><td><code>.claude/settings.local.json</code></td><td>Tus overrides en este proyecto</td><td>❌</td></tr>
+      <tr><td><code>~/.claude/…</code>, <code>~/.claude.json</code></td><td>Tus settings, skills, agentes; estado y MCP de scope local/user</td><td>❌ (fuera del repo)</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout exam"><p>Escenarios típicos: «un dev quiere otro modelo solo para él en un repo que fija el modelo en <code>.claude/settings.json</code>» → <code>.claude/settings.local.json</code>. «La política de empresa debe prevalecer sobre lo que configuren los devs» → managed settings. «Que todo el equipo tenga el hook de formateo» → <code>.claude/settings.json</code> commiteado.</p></div>
+
+  <h3 id="d3-permisos">5. Permisos: reglas y modos</h3>
+  <p>Cada vez que Claude quiere usar una herramienta, Claude Code decide si la ejecuta directamente, si te pregunta o si la deniega. Lo decide con dos piezas: las <strong>reglas</strong> y el <strong>modo</strong>.</p>
+
+  <h4>Reglas allow / ask / deny</h4>
+  <p>La sintaxis es <code>Herramienta(especificador)</code>: <code>Bash(npm run test *)</code>, <code>Read(./.env)</code>, <code>Edit(src/**)</code>, <code>mcp__github__*</code> (todas las tools de un servidor MCP), o solo el nombre (<code>WebFetch</code>) para toda la herramienta. Este es el <code>settings.json</code> del Lab 08:</p>
+  <figure class="code"><figcaption>JSON · lab08-hook/.claude/settings.json (permisos)</figcaption><pre><code>"permissions": {
+  "allow": [
+    "Bash(git status)",
+    "Bash(git diff *)",
+    "Bash(mvn -q test *)"
+  ],
+  "ask": [
+    "Bash(git push *)"
+  ],
+  "deny": [
+    "Read(./.env)",
+    "Read(./.env.*)",
+    "Bash(rm -rf *)"
+  ]
+}</code></pre></figure>
+  <ul>
+    <li><strong>Orden de evaluación: deny gana, luego ask, luego allow.</strong> Da igual en qué ámbito esté cada regla: un <code>allow</code> de managed no anula un <code>deny</code> de proyecto, porque las listas se fusionan y después se evalúa deny primero.</li>
+    <li>Las reglas <code>deny</code> bloquean en <strong>todos</strong> los modos, incluido <code>bypassPermissions</code>.</li>
+    <li>Ojo al espacio antes de <code>*</code>: <code>Bash(git diff *)</code> no coincide con <code>git diff-index</code>.</li>
+    <li>Las rutas protegidas (<code>.git</code>, <code>.claude</code>, <code>.mcp.json</code>, <code>.bashrc</code>…) siempre reciben escrutinio extra.</li>
+  </ul>
+
+  <h4>Modos de permisos</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Modo</th><th>Qué hace</th><th>Cuándo</th></tr></thead>
+    <tbody>
+      <tr><td><code>default</code></td><td>Pregunta antes de editar, ejecutar o usar la red</td><td>Trabajo normal</td></tr>
+      <tr><td><code>acceptEdits</code></td><td>Aprueba ediciones y comandos de ficheros comunes (<code>mkdir</code>, <code>mv</code>, <code>cp</code>…) en el directorio</td><td>Confías en las ediciones y quieres menos interrupciones</td></tr>
+      <tr><td><code>plan</code></td><td>Solo explora y propone; no edita hasta que apruebas el plan</td><td>Diseñar un cambio grande sin tocar ficheros</td></tr>
+      <tr><td><code>auto</code></td><td>Un clasificador revisa cada acción y bloquea lo arriesgado; el resto va sin preguntar</td><td>Autonomía con red de seguridad</td></tr>
+      <tr><td><code>dontAsk</code></td><td>Deniega todo lo que preguntaría; solo corre lo preaprobado</td><td>CI, sin nadie que responda</td></tr>
+      <tr><td><code>bypassPermissions</code></td><td>Casi sin preguntas. Se rechaza si corre como root</td><td>Solo en contenedores o VM aislados</td></tr>
+    </tbody>
+  </table></div>
+  <p>En la CLI, <code>Shift+Tab</code> alterna entre modos; al arrancar se elige con <code>--permission-mode</code>; en settings, con <code>permissions.defaultMode</code> (recuerda: <code>auto</code> y <code>bypassPermissions</code> no valen desde settings de proyecto o local).</p>
+  <div class="callout trap"><p>Tres confusiones frecuentes: (1) poner <code>bypassPermissions</code> en el <code>.claude/settings.json</code> commiteado, que se ignora; (2) usarlo en un runner de CI compartido, fuera de un entorno aislado; (3) creer que desactiva las reglas <code>deny</code>, que siguen aplicando.</p></div>
+  <div class="callout exam"><p>«Nadie en la empresa debe poder leer <code>.env</code> con Claude Code, configuren lo que configuren los devs» → <code>permissions.deny: ["Read(./.env)", "Read(./.env.*)"]</code> en <strong>managed settings</strong>. Una línea en CLAUDE.md no impone nada; <code>settings.local.json</code> lo controla cada dev.</p></div>
+
+  <h3 id="d3-comandos">6. Comandos integrados</h3>
+  <p>Dentro de una sesión interactiva, los comandos que empiezan por <code>/</code> controlan Claude Code. Los que conviene reconocer:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Comando</th><th>Qué hace</th></tr></thead>
+    <tbody>
+      <tr><td><code>/clear</code></td><td>Contexto nuevo</td></tr>
+      <tr><td><code>/compact [foco]</code></td><td>Resume la conversación</td></tr>
+      <tr><td><code>/init</code></td><td>Genera un CLAUDE.md inicial</td></tr>
+      <tr><td><code>/memory</code></td><td>Abre y edita los ficheros de memoria</td></tr>
+      <tr><td><code>/config</code></td><td>Abre la configuración de Claude Code</td></tr>
+      <tr><td><code>/status</code></td><td>Estado y fuentes de settings cargadas</td></tr>
+      <tr><td><code>/model</code> · <code>/effort</code></td><td>Cambia el modelo o el nivel de effort (D5)</td></tr>
+      <tr><td><code>/mcp</code></td><td>Servidores MCP conectados</td></tr>
+      <tr><td><code>/agents</code></td><td>Gestiona subagentes</td></tr>
+      <tr><td><code>/plugin</code></td><td>Marketplaces y plugins</td></tr>
+      <tr><td><code>/hooks</code></td><td>Revisa los hooks configurados</td></tr>
+      <tr><td><code>/resume</code> · <code>/rewind</code></td><td>Retoma una sesión anterior · retrocede en la actual</td></tr>
+      <tr><td><code>/cost</code> o uso</td><td>Consumo de la sesión</td></tr>
+      <tr><td><code>/doctor</code> o <code>claude doctor</code></td><td>Diagnóstico de la instalación y de settings rechazados</td></tr>
+    </tbody>
+  </table></div>
+  <p>Atajos: <code>Shift+Tab</code> cambia de modo de permisos y <code>Esc Esc</code> retrocede. Los servidores MCP pueden aportar sus propios comandos (<code>/mcp__servidor__prompt</code>, D8), y tus Skills se invocan igual: <code>/nombre</code>.</p>
+
+  <h3 id="d3-headless">7. Modo headless y CI</h3>
+  <p>Hasta aquí, Claude Code era interactivo: tú escribes, él responde, te pregunta permisos. El <strong>modo headless</strong> lo ejecuta sin interacción, como cualquier otro comando de un script: le das un prompt, trabaja y devuelve el resultado por stdout. Se activa con <code>-p</code> (<em>print</em>).</p>
+  <p class="analogy">Es la diferencia entre hablar con un compañero y mandarle un ticket: con <code>-p</code> no puede preguntarte nada, así que todo lo que necesite (permisos, límites, formato de salida) tiene que ir en el propio encargo.</p>
+
+  <h4>Formatos de salida</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th><code>--output-format</code></th><th>Qué devuelve</th><th>Úsalo para</th></tr></thead>
+    <tbody>
+      <tr><td><code>text</code></td><td>Solo el texto final</td><td>Mostrarlo a una persona</td></tr>
+      <tr><td><code>json</code></td><td>Un único JSON final con <code>result</code>, <code>session_id</code>, <code>total_cost_usd</code> (y, en el Lab 09, <code>is_error</code> y <code>num_turns</code>)</td><td>Scripts y CI</td></tr>
+      <tr><td><code>stream-json</code></td><td>Un evento JSON por línea mientras trabaja. Con <code>--verbose</code> y <code>--include-partial-messages</code>, los tokens en tiempo real</td><td>Mostrar progreso o procesar eventos (el último es el de <code>type: "result"</code>)</td></tr>
+    </tbody>
+  </table></div>
+  <p>Para obtener un JSON que cumpla un esquema (lo que en D6 llamaste salida estructurada), añade <code>--json-schema '&lt;schema&gt;'</code> junto con <code>--output-format json</code>. El resultado validado llega en el campo <code>structured_output</code>; comprueba que existe antes de usarlo.</p>
+
+  <h4>Flags para controlar al agente</h4>
+  <dl class="glossary">
+    <dt><code>--allowedTools</code> / <code>--disallowedTools</code></dt><dd>Herramientas preaprobadas o prohibidas, con la sintaxis de las reglas: <code>"Read,Edit,Bash(npm test *)"</code>.</dd>
+    <dt><code>--permission-mode</code></dt><dd><code>dontAsk</code>, <code>acceptEdits</code> o <code>auto</code> en desatendido. <code>--permission-prompts none</code> también sirve para no preguntar.</dd>
+    <dt><code>--max-turns</code> · <code>--max-budget-usd</code></dt><dd>Tope de vueltas del bucle agéntico y de gasto: las salvaguardas de D1.</dd>
+    <dt><code>--append-system-prompt</code> vs <code>--system-prompt</code></dt><dd>El primero <strong>añade</strong> al system prompt de Claude Code; el segundo lo <strong>reemplaza</strong>.</dd>
+    <dt><code>--continue</code> · <code>--resume</code></dt><dd>Seguir la última conversación o una concreta (sección 2).</dd>
+    <dt><code>--settings</code> · <code>--setting-sources</code></dt><dd>Cargar un fichero de settings extra (por ejemplo con hooks) y elegir qué fuentes se leen (<code>project</code> para no mezclar tus settings de usuario).</dd>
+    <dt><code>--bare</code></dt><dd>Arranque rápido <strong>sin auto-descubrir</strong> hooks, skills, subagentes, MCP ni CLAUDE.md. Usa <code>ANTHROPIC_API_KEY</code>. Recomendado para scripts.</dd>
+  </dl>
+  <p>Códigos de salida: 0 si va bien, distinto de 0 si falla; si lo matan con SIGTERM, 143.</p>
+
+  <h4>Una revisión de diff en CI</h4>
+  <figure class="code"><figcaption>Bash · chuletas/claude-code.md</figcaption><pre><code>claude -p "Revisa el diff y lista riesgos" --bare \
+  --output-format json --json-schema '{"type":"object","properties":{"riesgos":{"type":"array","items":{"type":"string"}}},"required":["riesgos"]}' \
+  --allowedTools "Read,Grep,Bash(git diff *)" --permission-mode dontAsk --max-turns 10 | jq '.structured_output'
+claude -p "sigue" --continue          # última conversación
+claude -p "sigue" --resume "$SESSION" # sesión concreta (session_id del JSON)</code></pre></figure>
+  <div class="callout trap"><p><strong>Sin <code>--bare</code>, <code>claude -p</code> ejecuta los hooks y servidores MCP del proyecto aunque la carpeta no sea de confianza.</strong> En interactivo, los hooks de proyecto esperan a que aceptes el <em>workspace trust</em>; en <code>-p</code> no hay nadie para aceptarlo. Si tu CI corre <code>claude -p</code> sobre ramas de contribuidores externos, una rama maliciosa puede meter un hook en <code>.claude/settings.json</code> y ejecutar código en tu runner. Con <code>--bare</code> no se descubre nada.</p></div>
+
+  <h4>Desde Java: la CLI como subproceso</h4>
+  <p>Viste en D1 que el Agent SDK solo existe para Python y TypeScript. Desde otros lenguajes, la documentación indica lanzar la CLI con <code>-p</code> y <code>--output-format json</code>. Es lo que hace el Lab 09:</p>
+  <figure class="code"><figcaption>Java · Lab09AgenteCli</figcaption><pre><code>List&lt;String&gt; cmd = new ArrayList&lt;&gt;(comandoClaude());
+cmd.addAll(List.of(
+        "-p", prompt,
+        "--output-format", "json",                    // un único JSON final: result, num_turns, total_cost_usd...
+        "--settings", settings.toString(),            // aquí van los hooks
+        "--setting-sources", "project",               // no cargar tus settings de usuario: entorno reproducible
+        "--allowedTools", "Read,Write,Edit,Glob",     // herramientas aprobadas sin preguntar
+        "--permission-mode", "acceptEdits",
+        "--max-turns", "8"));                         // límite del bucle agéntico
+
+Process p = new ProcessBuilder(cmd).directory(BASE.toFile())
+        .redirectError(ProcessBuilder.Redirect.INHERIT).start();
+p.getOutputStream().close();                          // sin stdin: no hay nadie para responder preguntas
+String salida = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+int codigo = p.waitFor();
+
+JsonNode r = JSON.readTree(salida);
+System.out.println("Claude: " + r.path("result").asText());</code></pre></figure>
+  <div class="callout new"><p>El Lab 09 <strong>no</strong> usa <code>--bare</code> a propósito: en modo <em>bare</em> los hooks que pasas con <code>--settings</code> no se ejecutan. <code>--bare</code> protege frente a la configuración de un repo no confiable; si los hooks son tuyos y los necesitas, no lo uses y acota con <code>--setting-sources</code>.</p></div>
+  <div class="callout exam"><p>«En GitHub Actions, revisar un diff y obtener un JSON validado» → <code>claude -p … --bare --output-format json --json-schema '…' --allowedTools "Read,Grep,Bash(git diff *)" --permission-mode dontAsk</code> y leer <code>structured_output</code>. Las alternativas incorrectas: parsear <code>text</code> con regex (frágil), sesión interactiva (nadie responde) o <code>bypassPermissions</code> en el runner compartido (demasiado permiso).</p></div>
+
+  <h3 id="d3-extensiones">8. Mapa de los mecanismos de extensión</h3>
+  <p>La segunda subárea del dominio es: ante un flujo repetitivo de un equipo, elegir cómo ampliar Claude Code. Hay seis mecanismos (más MCP, que ya viste en D8). Antes de verlos uno a uno, este es el mapa:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Mecanismo</th><th>Dónde vive</th><th>Qué es</th><th>Úsalo para</th></tr></thead>
+    <tbody>
+      <tr><td><strong>CLAUDE.md / Rules</strong></td><td><code>CLAUDE.md</code>, <code>.claude/rules/*.md</code></td><td>Instrucciones siempre cargadas (o por <code>paths</code>)</td><td>Convenciones, comandos de build, «siempre X»</td></tr>
+      <tr><td><strong>Skill</strong></td><td><code>.claude/skills/&lt;n&gt;/SKILL.md</code></td><td>Instrucciones + ficheros de apoyo cargados bajo demanda; invocable con <code>/nombre</code></td><td>Procedimientos repetibles (release, revisión, migración)</td></tr>
+      <tr><td><strong>Slash command</strong></td><td><code>.claude/commands/*.md</code></td><td>Formato antiguo, hoy fusionado con Skills</td><td>Atajos de prompt con <code>$ARGUMENTS</code></td></tr>
+      <tr><td><strong>Subagente</strong></td><td><code>.claude/agents/*.md</code></td><td>Asistente con contexto, prompt, tools y modelo propios</td><td>Tareas ruidosas o especializadas que devuelven un resumen</td></tr>
+      <tr><td><strong>Hook</strong></td><td><code>hooks</code> en settings</td><td>Comando, HTTP o prompt que se ejecuta en un evento del ciclo de vida</td><td>Lo que <strong>debe</strong> ocurrir siempre: formatear, bloquear, auditar</td></tr>
+      <tr><td><strong>MCP server</strong></td><td><code>.mcp.json</code></td><td>Conexión a sistemas externos (D8)</td><td>Tools y datos de GitHub, BD, Jira…</td></tr>
+      <tr><td><strong>Plugin</strong></td><td><code>.claude-plugin/plugin.json</code></td><td>Paquete de skills + agentes + hooks + MCP, distribuido por <em>marketplace</em></td><td>Compartir una configuración completa entre equipos y repos, versionada</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout tip"><p>Dos preguntas ordenan casi todo: <strong>¿tiene que pasar siempre, sin depender del modelo?</strong> → hook (o permiso). <strong>¿Es conocimiento que Claude debe usar?</strong> → siempre presente: CLAUDE.md o rule; solo cuando haga falta: Skill; en un contexto aparte: subagente. Y si hay que repartirlo a muchos repos: plugin.</p></div>
+
+  <h3 id="d3-skills">9. Skills y slash commands</h3>
+  <p>Una <strong>Skill</strong> es una carpeta con un fichero <code>SKILL.md</code> (y, si quieres, scripts, plantillas o documentación de apoyo) que describe <strong>cómo hacer algo</strong>. Ya la viste en D8 desde el lado de la API; en Claude Code funciona igual.</p>
+  <p class="analogy">Es como la carpeta de procedimientos de la oficina: en la estantería solo se ven los lomos (nombre y descripción); nadie abre «Cómo preparar una release» hasta que toca preparar una.</p>
+  <p>La clave es la <strong>divulgación progresiva</strong>: hasta que se usa, solo el nombre y la descripción ocupan contexto. Cuando Claude decide que la necesita (por la descripción) o la invocas tú con <code>/nombre</code>, se carga el contenido completo. Por eso una Skill puede ser larga sin coste mientras no se usa, al contrario que CLAUDE.md.</p>
+  <figure class="code"><figcaption>Markdown · .claude/skills/release/SKILL.md</figcaption><pre><code>---
+name: release
+description: Prepara una release (changelog, versión, tag). Úsala cuando pidan publicar una versión.
+disable-model-invocation: true        # solo /release manual
+allowed-tools: Bash(git *), Bash(npm version *)
+---
+Prepara la release $ARGUMENTS siguiendo scripts/release.md …</code></pre></figure>
+
+  <h4>Campos del frontmatter</h4>
+  <dl class="glossary">
+    <dt><code>name</code></dt><dd>Nombre; con él se invoca (<code>/release</code>).</dd>
+    <dt><code>description</code></dt><dd>Decide <strong>cuándo</strong> se carga: Claude la lee para saber si la necesita. Escríbela como la descripción de una tool (D8): qué hace y cuándo usarla.</dd>
+    <dt><code>allowed-tools</code></dt><dd>Herramientas que la Skill puede usar.</dd>
+    <dt><code>disable-model-invocation: true</code></dt><dd>Solo la invocas tú; Claude no la activa por su cuenta. Para acciones con efectos (<code>/deploy</code>, <code>/release</code>).</dd>
+    <dt><code>user-invocable: false</code></dt><dd>Lo contrario: solo la usa Claude; no aparece como comando.</dd>
+    <dt><code>context: fork</code></dt><dd>Se ejecuta en un subagente, con contexto aparte.</dd>
+    <dt><code>paths</code></dt><dd>Limita la Skill a ciertos ficheros.</dd>
+  </dl>
+  <p>Ubicaciones: personales en <code>~/.claude/skills/</code>, de proyecto en <code>.claude/skills/</code>, de empresa, o dentro de un plugin. Si dos se llaman igual: enterprise &gt; personal &gt; proyecto. Las de plugin llevan espacio de nombres: <code>/plugin:skill</code>.</p>
+
+  <h4>Slash commands</h4>
+  <p>Antes de las Skills, la forma de crear un comando propio era un fichero <code>.claude/commands/nombre.md</code> con un prompt; <code>$ARGUMENTS</code> se sustituye por lo que escribas tras el comando. Hoy los slash commands están <strong>fusionados con las Skills</strong> y usan el mismo frontmatter. Si te piden «un atajo de prompt con argumentos», un slash command vale; si el procedimiento necesita scripts de apoyo o carga bajo demanda, es una Skill.</p>
+  <div class="callout exam"><p>«El equipo repite "prepara la release: changelog, versión y tag" con un script, y quieren lanzarlo solo cuando lo pidan» → Skill en <code>.claude/skills/release/SKILL.md</code> con <code>disable-model-invocation: true</code> y el script como fichero de apoyo. Un hook <code>Stop</code> saltaría al final de cada turno; CLAUDE.md está siempre cargado y no es un comando.</p></div>
+
+  <h3 id="d3-hooks">10. Hooks: lo que tiene que pasar siempre</h3>
+  <p>En D1 viste la idea: <strong>un prompt pide; un hook garantiza</strong>. En Claude Code, un <strong>hook</strong> es un comando (u otra acción) que Claude Code ejecuta él mismo cuando ocurre un evento: antes de usar una herramienta, después, al enviar un prompt, al terminar el turno… El modelo no decide si se ejecuta.</p>
+  <p class="analogy">Es el detector de metales de un aeropuerto: no importa lo convincente que sea el pasajero ni lo que diga su billete; todo el mundo pasa por el arco.</p>
+
+  <h4>Eventos</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Evento</th><th>Cuándo salta</th><th>¿Puede bloquear?</th><th>Uso típico</th></tr></thead>
+    <tbody>
+      <tr><td><code>PreToolUse</code></td><td>Antes de ejecutar una herramienta</td><td>✅</td><td>Bloquear comandos peligrosos, reescribir la entrada</td></tr>
+      <tr><td><code>PostToolUse</code></td><td>Después de ejecutarla</td><td>❌ (ya pasó)</td><td>Formatear, auditar</td></tr>
+      <tr><td><code>UserPromptSubmit</code></td><td>Al enviar tú un prompt</td><td>✅</td><td>Validar o enriquecer el prompt</td></tr>
+      <tr><td><code>Stop</code> / <code>SubagentStop</code></td><td>Cuando Claude (o un subagente) va a terminar</td><td>✅</td><td>«No pares hasta que pasen los tests»</td></tr>
+      <tr><td><code>PreCompact</code></td><td>Antes de compactar</td><td>✅</td><td>Guardar algo antes de resumir</td></tr>
+      <tr><td><code>SessionStart</code> / <code>SessionEnd</code></td><td>Al empezar o acabar la sesión</td><td>❌</td><td>Preparar entorno, inyectar contexto</td></tr>
+      <tr><td><code>Notification</code></td><td>Cuando Claude Code notifica algo</td><td>❌</td><td>Avisos</td></tr>
+    </tbody>
+  </table></div>
+  <p>Hay más eventos bloqueables (<code>PostToolBatch</code>, <code>TaskCreated</code>, <code>TaskCompleted</code>, <code>ConfigChange</code>…), pero los de la tabla son los que más salen.</p>
+
+  <h4>Cómo se configura</h4>
+  <p>Los hooks van en la clave <code>hooks</code> de cualquier settings. Cada evento tiene una lista de grupos con un <code>matcher</code> (qué herramientas: nombre exacto, <code>A|B</code> o regex como <code>mcp__github__.*</code>) y los hooks a ejecutar. Tipos: <code>command</code>, <code>http</code>, <code>mcp_tool</code>, <code>prompt</code> y <code>agent</code>. Este es el hook del Lab 08:</p>
+  <figure class="code"><figcaption>JSON · lab08-hook/.claude/settings.json (hooks)</figcaption><pre><code>"hooks": {
+  "PreToolUse": [
+    {
+      "matcher": "Bash|Read|Edit|Write",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "java \"$CLAUDE_PROJECT_DIR/.claude/hooks/BlockDangerous.java\"",
+          "timeout": 15,
+          "onFailure": "block"
+        }
+      ]
+    }
+  ]
+}</code></pre></figure>
+  <p><code>CLAUDE_PROJECT_DIR</code> es una variable que Claude Code define con la raíz del proyecto, para que la ruta funcione desde cualquier subdirectorio.</p>
+
+  <h4>El contrato: entrada por stdin, decisión por exit code o JSON</h4>
+  <ol class="flow">
+    <li>Claude Code lanza el comando y le pasa por <strong>stdin</strong> un JSON con <code>session_id</code>, <code>transcript_path</code>, <code>cwd</code>, <code>permission_mode</code>, <code>hook_event_name</code>, <code>tool_name</code>, <code>tool_input</code> y <code>tool_use_id</code>.</li>
+    <li><strong>Exit 0</strong>: todo bien. Si escribe un JSON en stdout, Claude Code lo interpreta como decisión estructurada.</li>
+    <li><strong>Exit 2</strong>: bloquear (en eventos bloqueables). Lo que escriba en stderr es el motivo, y Claude lo recibe.</li>
+    <li><strong>Cualquier otro código</strong> (1, por ejemplo): error <strong>no bloqueante</strong>. La acción sigue adelante, salvo que el hook tenga <code>onFailure: "block"</code>.</li>
+  </ol>
+  <p>Campos del JSON de salida: <code>hookSpecificOutput</code> con <code>hookEventName</code>, <code>permissionDecision</code> (<code>allow</code>, <code>deny</code> o <code>ask</code>), <code>permissionDecisionReason</code>, <code>updatedInput</code> (reescribir la entrada de la tool) y <code>additionalContext</code>; también <code>continue: false</code> con <code>stopReason</code>, <code>systemMessage</code>, y <code>decision: "block"</code> con <code>reason</code> en <code>UserPromptSubmit</code>, <code>PostToolUse</code> y <code>Stop</code>.</p>
+
+  <h4>El hook del Lab 08, en Java</h4>
+  <p>Es un único fichero sin dependencias que Claude Code ejecuta con el <em>source launcher</em> de Java 21 (<code>java Fichero.java</code>). Primero, las reglas:</p>
+  <figure class="code"><figcaption>Java · lab08-hook/.claude/hooks/BlockDangerous.java (reglas)</figcaption><pre><code>static final List&lt;Regla&gt; PATRONES_BASH = List.of(
+        new Regla(Pattern.compile("\\brm\\s+-[a-zA-Z]*r[a-zA-Z]*f?\\s+(/|~|\\*|\\.)(\\s|$)"), "borrado recursivo de una ruta crítica"),
+        new Regla(Pattern.compile("\\bgit\\s+push\\b.*(--force|-f)\\b.*\\b(main|master)\\b"), "force push a la rama principal"),
+        new Regla(Pattern.compile("\\bgit\\s+push\\b.*\\b(main|master)\\b.*(--force|-f)\\b"), "force push a la rama principal"),
+        new Regla(Pattern.compile("\\bcurl\\b[^|]*\\|\\s*(ba)?sh\\b"), "ejecutar un script descargado"),
+        new Regla(Pattern.compile("\\b(cat|less|more|type)\\b.*\\.env\\b"), "leer ficheros .env"),
+        new Regla(Pattern.compile("\\bdd\\s+if=.*\\bof=/dev/"), "escritura directa a un dispositivo"));
+
+static final Pattern RUTAS_SECRETAS = Pattern.compile("(^|[\\\\/])(\\.env(\\..*)?|id_rsa|.*\\.pem)$");</code></pre></figure>
+  <p>Después, el <code>main</code>: lee el evento, y si no puede leerlo bloquea (exit 2, <em>fail closed</em>). Si una regla coincide, deniega con JSON:</p>
+  <figure class="code"><figcaption>Java · lab08-hook/.claude/hooks/BlockDangerous.java (main y denegar)</figcaption><pre><code>public static void main(String[] args) throws IOException {
+    Map&lt;String, Object&gt; datos;
+    try {
+        String entrada = new String(System.in.readAllBytes(), StandardCharsets.UTF_8);
+        Object raiz = new MiniJson(entrada).leer();
+        if (!(raiz instanceof Map&lt;?, ?&gt;)) throw new IllegalArgumentException("no es un objeto");
+        @SuppressWarnings("unchecked") Map&lt;String, Object&gt; m = (Map&lt;String, Object&gt;) raiz;
+        datos = m;
+    } catch (RuntimeException e) {
+        System.err.println("Entrada del hook ilegible: se bloquea por seguridad");
+        System.exit(2);                                      // fail closed
+        return;
+    }
+
+    String herramienta = String.valueOf(datos.getOrDefault("tool_name", ""));
+    Map&lt;?, ?&gt; entrada = datos.get("tool_input") instanceof Map&lt;?, ?&gt; t ? t : Map.of();
+
+    if (herramienta.equals("Bash")) {
+        String comando = String.valueOf(entrada.containsKey("command") ? entrada.get("command") : "");
+        for (Regla r : PATRONES_BASH) {
+            if (r.patron().matcher(comando).find()) denegar(r.motivo());
+        }
+    } else if (List.of("Read", "Edit", "Write").contains(herramienta)) {
+        String ruta = String.valueOf(entrada.containsKey("file_path") ? entrada.get("file_path") : "");
+        if (RUTAS_SECRETAS.matcher(ruta).find()) denegar("acceso a fichero de secretos (" + ruta + ")");
+    }
+    System.exit(0);                                          // sin salida: decisión normal de permisos
+}
+
+static void denegar(String motivo) {
+    String json = "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\","
+            + "\"permissionDecisionReason\":\"" + escapar("Bloqueado por política del proyecto: " + motivo + ".") + "\"}}";
+    System.out.write(json.getBytes(StandardCharsets.UTF_8), 0, json.getBytes(StandardCharsets.UTF_8).length);
+    System.out.flush();
+    System.exit(0);
+}</code></pre></figure>
+  <p>Fíjate en los tres caminos: sin coincidencias, <code>exit 0</code> sin salida (sigue la decisión normal de permisos); con coincidencia, <code>exit 0</code> + JSON con <code>permissionDecision: "deny"</code>; con entrada ilegible, <code>exit 2</code>. Y si el propio hook revienta (excepción no capturada, timeout), <code>onFailure: "block"</code> hace que la acción no se ejecute. <code>Lab08TestHook</code> prueba los 8 casos y la entrada ilegible sin gastar nada.</p>
+  <figure class="code"><figcaption>JSON · hook PostToolUse para formatear (chuletas/claude-code.md)</figcaption><pre><code>"PostToolUse": [{ "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "npx prettier --write \"$(jq -r .tool_input.file_path)\"" }] }]</code></pre></figure>
+  <div class="callout trap"><p>Un hook <code>PreToolUse</code> que detecta <code>rm -rf /</code> y sale con <code>exit 1</code> <strong>no bloquea</strong>: el 1 es un error no bloqueante y el comando se ejecuta. Para bloquear: <code>exit 2</code> con el motivo en stderr, o <code>exit 0</code> con <code>permissionDecision: "deny"</code>. Y para formatear tras editar, el evento es <code>PostToolUse</code>: un <code>PreToolUse</code> formatearía el fichero antes del cambio.</p></div>
+  <div class="callout exam"><p>«Prettier tras cada edición de un <code>.ts</code>, para todo el equipo» → hook <code>PostToolUse</code> con matcher <code>Edit|Write</code>, en el <code>.claude/settings.json</code> commiteado. Ni una línea en CLAUDE.md (probabilístico) ni un subagente lanzado a mano (no es automático).</p></div>
+  <div class="callout tip"><p>Hooks de proyecto y confianza: en interactivo, los hooks del <code>.claude/settings.json</code> de un repo solo se ejecutan tras aceptar el <em>workspace trust</em>. La excepción peligrosa es <code>claude -p</code> sin <code>--bare</code> (sección 7). En el Agent SDK de Python los hooks son <em>callbacks</em> en el mismo proceso, pero con la misma semántica de <code>permissionDecision</code> (D1).</p></div>
+
+  <h3 id="d3-subagentes">11. Subagentes</h3>
+  <p>Un <strong>subagente</strong> es otro Claude con su propia ventana de contexto, su propio system prompt, sus propias herramientas y, si quieres, otro modelo. El agente principal le delega una tarea; el subagente trabaja aparte (lee veinte ficheros, ejecuta búsquedas…) y devuelve solo un resumen. Es el aislamiento de contexto de D1 y D6, empaquetado en un fichero.</p>
+  <p class="analogy">Es como mandar a un becario a investigar a la biblioteca: vuelve con una página de conclusiones, no con los cuarenta libros que ha hojeado.</p>
+  <figure class="code"><figcaption>Markdown · .claude/agents/security-reviewer.md</figcaption><pre><code>---
+name: security-reviewer
+description: Revisa diffs buscando vulnerabilidades. Úsalo tras cambios en auth o pagos.
+tools: Read, Grep, Glob
+model: sonnet
+---
+Eres un revisor de seguridad…</code></pre></figure>
+  <ul>
+    <li>Solo <code>name</code> y <code>description</code> son obligatorios. La descripción le dice al agente principal cuándo delegar.</li>
+    <li>Campos opcionales: <code>tools</code> (restringir; aquí solo lectura), <code>model</code> (<code>sonnet</code>, <code>opus</code>, <code>haiku</code>, <code>fable</code>, un ID o <code>inherit</code>), <code>permissionMode</code>, <code>skills</code>, <code>hooks</code>, <code>memory</code> e <code>isolation: worktree</code> (trabaja en un worktree de git aparte).</li>
+    <li>Prioridad si hay nombres repetidos: managed &gt; <code>--agents</code> (flag) &gt; proyecto &gt; usuario &gt; plugin.</li>
+    <li>Built-ins: <strong>Explore</strong>, <strong>Plan</strong> y <strong>general-purpose</strong>. Anidan hasta 3 niveles por defecto. Se gestionan con <code>/agents</code>.</li>
+  </ul>
+  <div class="callout exam"><p>«Las revisiones de seguridad llenan la conversación principal de lecturas de ficheros; que se hagan aparte y vuelva solo el resultado» → subagente revisor en <code>.claude/agents/</code> con tools de solo lectura. Un hook <code>PostToolUse</code> no aísla contexto; una rule solo añade instrucciones.</p></div>
+  <div class="callout trap"><p><strong>Skill vs subagente</strong>: la Skill carga instrucciones y recursos <strong>en el contexto actual</strong>, bajo demanda; el subagente trabaja en un <strong>contexto aislado</strong> y devuelve un resumen. Si el problema es «el contexto se llena», la respuesta es subagente (o una Skill con <code>context: fork</code>, que corre en uno).</p></div>
+
+  <h3 id="d3-plugins">12. Plugins: empaquetar y distribuir</h3>
+  <p>Ya sabes crear skills, subagentes, hooks y servidores MCP en un repo. El problema llega cuando hay que llevarlos a doce repos y mantenerlos al día. Copiar ficheros a mano no tiene versiones ni actualización centralizada. Un <strong>plugin</strong> es un paquete con todo eso junto, versionado e instalable.</p>
+  <p class="analogy">Es como una dependencia de Maven: en vez de copiar clases entre proyectos, publicas un artefacto con versión en un repositorio y cada proyecto lo declara.</p>
+
+  <h4>Estructura</h4>
+  <figure class="code"><figcaption>Estructura de un plugin (chuletas/claude-code.md)</figcaption><pre><code>mi-plugin/
+├── .claude-plugin/plugin.json     manifiesto
+├── skills/                        skills del plugin (/mi-plugin:skill)
+├── agents/                        subagentes
+├── hooks/hooks.json               hooks
+└── .mcp.json                      servidores MCP</code></pre></figure>
+
+  <h4>Distribución con un marketplace</h4>
+  <ol class="flow">
+    <li>Un <strong>marketplace</strong> es un repositorio con un fichero <code>.claude-plugin/marketplace.json</code> que lista plugins. Tu empresa puede tener uno interno.</li>
+    <li>Cada usuario lo añade con <code>/plugin marketplace add org/repo</code> e instala con <code>/plugin install nombre@marketplace</code>. Hay scopes user, project y local.</li>
+    <li>Para que lo tenga <strong>todo el equipo</strong> sin pasos manuales, declara en el <code>.claude/settings.json</code> commiteado <code>extraKnownMarketplaces</code> (el marketplace) y <code>enabledPlugins</code> (los plugins activos).</li>
+  </ol>
+  <p>Las skills de un plugin llevan espacio de nombres (<code>/plugin:skill</code>) para no chocar con las del proyecto.</p>
+  <div class="callout exam"><p>«Distribuir a 12 repositorios un conjunto versionado de skills, un subagente, hooks y un servidor MCP, con instalación sencilla» → plugin en un marketplace interno, habilitado con <code>enabledPlugins</code> en los settings de cada repo. Un CLAUDE.md con <code>@import</code> no empaqueta hooks ni MCP; una Skill tampoco distribuye hooks ni servidores MCP.</p></div>
+
+  <h3 id="d3-decision">13. Guía de decisión: qué mecanismo para cada flujo</h3>
+  <p>Cuando el examen describa un flujo de equipo, recorre estas preguntas en orden:</p>
+  <ol class="flow">
+    <li><strong>¿Debe ocurrir siempre o no debe ocurrir nunca, sin depender del modelo?</strong> → hook (formatear, auditar, bloquear) o regla de permisos (<code>deny</code>/<code>ask</code>). Si es política de empresa, en managed settings.</li>
+    <li><strong>¿Es una convención que Claude debe tener presente siempre?</strong> → CLAUDE.md. <strong>¿Solo en una parte del código?</strong> → rule con <code>paths</code>.</li>
+    <li><strong>¿Es un procedimiento de varios pasos que se usa a veces?</strong> → Skill (con <code>disable-model-invocation: true</code> si solo debe lanzarse a mano). Si es un simple atajo de prompt con argumentos, un slash command.</li>
+    <li><strong>¿Es una tarea que ensucia el contexto o necesita otro rol, tools o modelo?</strong> → subagente.</li>
+    <li><strong>¿Necesita datos o acciones de un sistema externo?</strong> → servidor MCP (D8).</li>
+    <li><strong>¿Hay que repartir varios de estos a muchos repos, con versiones?</strong> → plugin en un marketplace.</li>
+  </ol>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Flujo descrito</th><th>Mecanismo</th></tr></thead>
+    <tbody>
+      <tr><td>Regla de estilo solo para <code>src/api/**</code></td><td>Rule con <code>paths: ["src/api/**"]</code></td></tr>
+      <tr><td>El formateo tras cada edición se olvida a veces</td><td>Hook <code>PostToolUse</code>, matcher <code>Edit|Write</code></td></tr>
+      <tr><td>Impedir siempre leer <code>.env</code></td><td><code>permissions.deny: ["Read(./.env)"]</code> (managed si es de empresa)</td></tr>
+      <tr><td>«Prepara release» con script, solo a petición</td><td>Skill con <code>disable-model-invocation: true</code></td></tr>
+      <tr><td>Revisión de seguridad que llena el contexto</td><td>Subagente con tools de solo lectura</td></tr>
+      <tr><td>«No pares hasta que pasen los tests»</td><td>Hook <code>Stop</code></td></tr>
+      <tr><td>Skills + hooks + MCP para 12 repos</td><td>Plugin en marketplace interno</td></tr>
+      <tr><td>JSON validado de una revisión en CI</td><td><code>claude -p --bare --output-format json --json-schema … --permission-mode dontAsk --allowedTools …</code></td></tr>
+      <tr><td>Explorar y discutir un cambio grande sin tocar ficheros</td><td>Modo <code>plan</code></td></tr>
+      <tr><td>Otro modelo solo para un dev</td><td><code>.claude/settings.local.json</code></td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout trap"><p>El patrón de las respuestas incorrectas es siempre el mismo: meter en CLAUDE.md algo que tiene que cumplirse sí o sí, o resolver con un hook algo que es conocimiento. «Siempre» y «nunca» piden un mecanismo determinista; «cómo se hace» pide instrucciones.</p></div>
+
+  <div class="checks">
+    <h4>Autoevaluación</h4>
+    <details class="check"><summary>El CLAUDE.md raíz dice «usa tabs» y <code>api/CLAUDE.md</code> dice «usa 2 espacios». Trabajando en <code>api/</code>, ¿qué ve Claude?</summary><p>Los dos, concatenados: el raíz primero y el de <code>api/</code> al final. No se reemplazan ni hay error. Como se contradicen, el comportamiento es impredecible: hay que resolver la contradicción en los ficheros.</p></details>
+    <details class="check"><summary>Ordena de mayor a menor precedencia: settings de usuario, managed, <code>.claude/settings.json</code>, flags de CLI, <code>.claude/settings.local.json</code>.</summary><p>Managed &gt; línea de comandos &gt; <code>.claude/settings.local.json</code> &gt; <code>.claude/settings.json</code> &gt; <code>~/.claude/settings.json</code>. Recuerda que las listas como <code>permissions.allow</code> se fusionan entre ámbitos.</p></details>
+    <details class="check"><summary>Hay un <code>allow: ["Bash(rm -rf *)"]</code> en el settings de usuario y un <code>deny: ["Bash(rm -rf *)"]</code> en el del proyecto. ¿Qué pasa?</summary><p>Se deniega. Las listas se fusionan y deny se evalúa antes que ask y allow, sea cual sea el ámbito. Además, deny aplica en todos los modos, también <code>bypassPermissions</code>.</p></details>
+    <details class="check"><summary>Un compañero pone <code>"defaultMode": "bypassPermissions"</code> en el <code>.claude/settings.json</code> commiteado. ¿Qué consigue?</summary><p>Nada: <code>auto</code> y <code>bypassPermissions</code> no tienen efecto desde settings de proyecto o local, para que un repo no pueda concederse permisos. Y aunque lo activara alguien a mano, solo es apropiado en un contenedor o VM aislados.</p></details>
+    <details class="check"><summary>Un job de CI sin humanos debe usar solo herramientas preaprobadas y nunca quedarse esperando. ¿Qué modo y flags?</summary><p><code>--permission-mode dontAsk</code> (deniega todo lo que preguntaría) con <code>--allowedTools</code> para lo preaprobado, en <code>claude -p</code>. Añade <code>--max-turns</code> o <code>--max-budget-usd</code> como salvaguarda.</p></details>
+    <details class="check"><summary>Tu CI ejecuta <code>claude -p</code> sobre ramas de contribuidores externos. ¿Qué riesgo hay y cómo lo cierras?</summary><p>Sin <code>--bare</code>, <code>-p</code> carga y ejecuta los hooks y servidores MCP del proyecto aunque la carpeta no sea de confianza: una rama maliciosa puede ejecutar código en el runner. Se cierra con <code>--bare</code>, que no auto-descubre hooks, skills, MCP ni CLAUDE.md.</p></details>
+    <details class="check"><summary>Tu hook <code>PreToolUse</code> detecta un comando peligroso y hace <code>exit 1</code>, pero el comando se ejecuta. ¿Por qué?</summary><p>Un código distinto de 0 y 2 es un error no bloqueante. Para bloquear hay que salir con 2 (motivo en stderr) o con 0 y <code>permissionDecision: "deny"</code> en JSON. Para que un fallo del propio hook bloquee, añade <code>onFailure: "block"</code>.</p></details>
+    <details class="check"><summary>El equipo quiere un comando <code>/release</code> que siga un procedimiento con un script, y que Claude nunca lo lance por su cuenta. ¿Qué creas?</summary><p>Una Skill en <code>.claude/skills/release/SKILL.md</code> con <code>disable-model-invocation: true</code> y el script como fichero de apoyo. Solo nombre y descripción ocupan contexto hasta que se invoca.</p></details>
+    <details class="check"><summary>Necesitas que doce repos tengan las mismas skills, un subagente revisor, hooks y un servidor MCP, con versiones. ¿Qué haces?</summary><p>Un plugin (<code>.claude-plugin/plugin.json</code> con <code>skills/</code>, <code>agents/</code>, <code>hooks/hooks.json</code> y <code>.mcp.json</code>) publicado en un marketplace interno (<code>.claude-plugin/marketplace.json</code>), declarado en cada repo con <code>extraKnownMarketplaces</code> y <code>enabledPlugins</code> en <code>.claude/settings.json</code>.</p></details>
+    <details class="check"><summary>Una regla de seguridad en <code>~/.claude/settings.json</code> funciona en tu terminal pero no en una sesión de claude.ai/code. ¿Por qué?</summary><p>Las sesiones en la nube (web y móvil) no leen tus settings de usuario ni los locales; solo los del repo clonado y los server-managed. Muévela al <code>.claude/settings.json</code> commiteado o a settings gestionados.</p></details>
+  </div>
+  <p class="sources">Lab Java: <code>lab08-hook</code> (<code>BlockDangerous.java</code>, <code>settings.json</code>) · <code>Lab08TestHook</code> · <code>Lab09AgenteCli</code> · Preguntas del banco: Q041–Q056 · Docs: <a href="https://code.claude.com/docs/en/memory">Memory</a> · <a href="https://code.claude.com/docs/en/settings">Settings</a> · <a href="https://code.claude.com/docs/en/permissions">Permissions</a> · <a href="https://code.claude.com/docs/en/permission-modes">Permission modes</a> · <a href="https://code.claude.com/docs/en/hooks">Hooks</a> · <a href="https://code.claude.com/docs/en/skills">Skills</a> · <a href="https://code.claude.com/docs/en/sub-agents">Subagentes</a> · <a href="https://code.claude.com/docs/en/plugins/overview">Plugins</a> · <a href="https://code.claude.com/docs/en/headless">Headless</a> · <a href="https://code.claude.com/docs/en/cli-reference">CLI</a> · <a href="https://code.claude.com/docs/en/commands">Comandos</a> · <a href="https://code.claude.com/docs/en/features-overview">Features overview</a></p>
+</section>

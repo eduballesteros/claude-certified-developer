@@ -35,12 +35,12 @@ El punto de partida es **desarrollo en Python o Java** y un plan intensivo de **
 
 ## 🚀 Empieza aquí
 
-**Tu siguiente paso es abrir el [plan de estudio](01-plan-estudio.md) y realizar la sesión del día.** Cada tramo indica qué leer, qué lab hacer y qué rango de preguntas resolver. Marca el avance en el [roadmap interactivo](roadmap.html): recalcula el ritmo si te retrasas.
+**Tu siguiente paso es abrir el [plan de estudio](01-plan-estudio.md) y realizar la sesión del día.** Si partes de cero con la API, lee antes la [teoría](teoria/teoria.html) del dominio: cada tarea del roadmap enlaza sus secciones. Cada tramo indica qué leer, qué lab hacer y qué rango de preguntas resolver. Marca el avance en el [roadmap interactivo](roadmap.html): recalcula el ritmo si te retrasas.
 
 | Paso | Qué hacer | Material |
 |---|---|---|
 | **1. Preparar** | Leer la guía, crear un workspace de desarrollo con límite de gasto e importar las flashcards | [Guía en español](fuentes/guia-examen-es.md) · [Notas del kit](00-README.md) |
-| **2. Comprender** | Leer la ficha del dominio, su chuleta y los enlaces clave | [Dominios](dominios/) · [Chuletas](chuletas/) · [Enlaces](enlaces.md) |
+| **2. Comprender** | Leer la teoría del dominio desde cero y, para repasar, su ficha y su chuleta | [Teoría](teoria/teoria.html) · [Dominios](dominios/) · [Chuletas](chuletas/) |
 | **3. Construir** | Hacer el lab asociado en Python o Java | [Labs Python](labs/python/README.md) · [Labs Java](labs/java/README.md) |
 | **4. Comprobar** | Resolver las preguntas del dominio y corregir con las soluciones | [Banco](preguntas/banco-preguntas.md) · [Soluciones](preguntas/soluciones.md) |
 | **5. Repasar** | 10 minutos de flashcards al día y simulacros cronometrados al final | [Flashcards](flashcards/flashcards.csv) · [Simulacro](preguntas/simulacro-1.md) |
@@ -179,6 +179,7 @@ claude-certified-developer/
 ├── 01-plan-estudio.md # Plan día a día del 12 al 30 de diciembre
 ├── roadmap.html       # Roadmap interactivo con progreso y ritmo
 ├── enlaces.md         # Documentación por dominio, comprobada
+├── teoria/           # Teoría desde cero de los 8 dominios (teoria.html) y sus fuentes
 ├── dominios/          # d1…d8: conceptos, decisiones, trampas y autoevaluación
 ├── chuletas/          # Modelos y precios, API, tool use y MCP, caching, Claude Code
 ├── fuentes/           # Guía del examen en español

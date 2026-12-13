@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teoría CCDVF</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Guía de estudio en español con toda la teoría para el examen Claude Certified Developer – Foundations, explicada desde cero. Ocho dominios en el orden del roadmap: Messages API, modelos y coste, agentes, tools y MCP, prompting, evaluación, Claude Code y seguridad. Índice lateral con buscador, analogías, avisos de examen y trampas, código Java y autoevaluaciones desplegables. Manual, apuntes, temario de certificación.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#faf9f5; --paper:#ffffff; --ink:#141413; --soft:#5e5d59; --mute:#87867f;
+  --rule:#e8e6dc; --wash:#f0eee6; --accent:#c96442; --accent-ink:#a8502f; --accent-wash:#f6e9e2;
+  --t1:#c96442; --t2:#6a9bcc; --t3:#788c5d; --t4:#b8860b;
+  --exam:#c96442; --exam-bg:#fbf1ec; --trap:#b5462f; --trap-bg:#fbeeee;
+  --tip:#5f7f4a; --tip-bg:#f0f4ea; --new:#3f6f9e; --new-bg:#ecf2f8;
+  --code-bg:#f3f1ea; --code-ink:#2b2a27;
+  --serif:"Source Serif 4",Georgia,serif; --sans:Figtree,system-ui,-apple-system,"Segoe UI",sans-serif; --mono:"JetBrains Mono",Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#1f1e1d; --paper:#262624; --ink:#f0eee6; --soft:#bfbdb4; --mute:#8f8d85;
+  --rule:#3a3936; --wash:#2c2b29; --accent:#d97757; --accent-ink:#e8916b; --accent-wash:#3a2a23;
+  --exam-bg:#33261f; --trap:#e07a62; --trap-bg:#352220; --tip:#9dbb84; --tip-bg:#25301f; --new:#8fb5dc; --new-bg:#1f2a35;
+  --code-bg:#1a1918; --code-ink:#e6e3da; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#1f1e1d; --paper:#262624; --ink:#f0eee6; --soft:#bfbdb4; --mute:#8f8d85;
+  --rule:#3a3936; --wash:#2c2b29; --accent:#d97757; --accent-ink:#e8916b; --accent-wash:#3a2a23;
+  --exam-bg:#33261f; --trap:#e07a62; --trap-bg:#352220; --tip:#9dbb84; --tip-bg:#25301f; --new:#8fb5dc; --new-bg:#1f2a35;
+  --code-bg:#1a1918; --code-ink:#e6e3da; color-scheme:dark;}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.7 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:clip}
+a{color:var(--accent-ink);text-decoration-thickness:1px;text-underline-offset:3px}
+.layout{display:grid;grid-template-columns:290px minmax(0,1fr);max-width:1320px;margin:0 auto}
+/* ---------- sidebar ---------- */
+.side{position:sticky;top:0;height:100vh;overflow-y:auto;padding:28px 18px 40px 24px;border-right:1px solid var(--rule);font-size:14px}
+.brand{font-family:var(--serif);font-size:21px;font-weight:600;line-height:1.2;margin:0 0 4px}
+.brand-sub{color:var(--mute);font-size:12.5px;margin:0 0 18px}
+.search{width:100%;padding:9px 12px;border:1px solid var(--rule);border-radius:10px;background:var(--paper);color:var(--ink);font:inherit;margin-bottom:16px}
+.search:focus{outline:2px solid var(--accent);outline-offset:1px}
+.toc{list-style:none;margin:0;padding:0}
+.toc .tramo{margin:18px 0 6px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);display:flex;align-items:center;gap:8px}
+.toc .tramo i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.toc a{display:block;color:var(--soft);text-decoration:none;padding:4px 10px;border-radius:7px;border-left:2px solid transparent}
+.toc a:hover{background:var(--wash);color:var(--ink)}
+.toc a.d{font-weight:600;color:var(--ink);margin-top:2px}
+.toc a.s{padding-left:22px;font-size:13.5px}
+.toc a.on{background:var(--accent-wash);color:var(--accent-ink);border-left-color:var(--accent)}
+.toc .hide{display:none}
+.side-foot{margin-top:24px;display:flex;gap:8px}
+.btn{border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:9px;padding:7px 11px;font:500 13px var(--sans);cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.menu-btn{display:none}
+/* ---------- main ---------- */
+main{padding-block:48px 120px;padding-left:max(clamp(20px,5vw,72px),env(safe-area-inset-left,0px));padding-right:max(clamp(20px,5vw,72px),env(safe-area-inset-right,0px));max-width:900px}
+.hero{padding-bottom:28px;border-bottom:1px solid var(--rule);margin-bottom:12px}
+h1{font-family:var(--serif);font-weight:600;font-size:clamp(34px,5vw,50px);line-height:1.08;letter-spacing:-.01em;margin:10px 0 14px}
+.hero p{color:var(--soft);font-size:18px;max-width:62ch;margin:0 0 10px}
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:26px 0 6px}
+.how div{background:var(--paper);border:1px solid var(--rule);border-radius:14px;padding:14px 16px;font-size:14px;color:var(--soft)}
+.how b{display:block;color:var(--ink);font-size:14.5px;margin-bottom:2px}
+.tramo-band{margin:72px 0 0;padding:18px 0 0;border-top:3px solid var(--c);display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.tramo-band span{font:600 12.5px var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--c)}
+.tramo-band strong{font-family:var(--serif);font-size:22px;font-weight:600}
+.tramo-band em{color:var(--mute);font-style:normal;font-size:14px}
+section.domain{margin-top:44px}
+.domain-head{margin-bottom:26px}
+.kicker{display:inline-block;font:600 12.5px var(--sans);letter-spacing:.05em;color:var(--accent-ink);background:var(--accent-wash);padding:4px 10px;border-radius:99px}
+h2{font-family:var(--serif);font-weight:600;font-size:clamp(28px,3.6vw,36px);line-height:1.15;margin:14px 0 10px;letter-spacing:-.005em}
+.lede{font-size:18.5px;color:var(--soft);margin:0;max-width:65ch}
+h3{font-family:var(--serif);font-weight:600;font-size:24px;line-height:1.25;margin:52px 0 12px;padding-top:4px}
+h4{font:600 16.5px var(--sans);margin:30px 0 8px}
+p{margin:0 0 16px}
+ul,ol{padding-left:22px;margin:0 0 18px}
+li{margin:5px 0}
+strong{font-weight:600}
+code{font:500 .86em var(--mono);background:var(--code-bg);color:var(--code-ink);padding:1.5px 5px;border-radius:5px;overflow-wrap:anywhere}
+pre{margin:0;overflow-x:auto;padding:16px 18px;background:var(--code-bg);border-radius:0 0 12px 12px;font:13.5px/1.6 var(--mono);color:var(--code-ink)}
+pre code{background:none;padding:0;font-size:inherit;overflow-wrap:normal}
+figure.code{margin:18px 0 22px;border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+figure.code figcaption{font:600 12px var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--mute);padding:8px 16px;border-bottom:1px solid var(--rule);background:var(--paper)}
+.table-wrap{overflow-x:auto;margin:16px 0 22px;border:1px solid var(--rule);border-radius:12px;background:var(--paper)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;line-height:1.5}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;background:var(--wash);font-size:13.5px}
+tr:last-child td{border-bottom:0}
+.callout{border-radius:12px;padding:14px 18px 4px 18px;margin:20px 0 22px;border-left:4px solid var(--c);background:var(--b)}
+.callout::before{display:block;font:600 12px var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--c);margin-bottom:4px}
+.callout.exam{--c:var(--exam);--b:var(--exam-bg)} .callout.exam::before{content:"En el examen"}
+.callout.trap{--c:var(--trap);--b:var(--trap-bg)} .callout.trap::before{content:"Trampa típica"}
+.callout.tip{--c:var(--tip);--b:var(--tip-bg)} .callout.tip::before{content:"Idea clave"}
+.callout.new{--c:var(--new);--b:var(--new-bg)} .callout.new::before{content:"Cambio reciente"}
+.analogy{font-family:var(--serif);font-size:18px;line-height:1.6;color:var(--soft);border-left:2px solid var(--rule);padding:2px 0 2px 18px;margin:20px 0 22px;font-style:italic}
+dl.glossary{display:grid;grid-template-columns:minmax(120px,auto) 1fr;gap:8px 18px;margin:16px 0 22px;padding:16px 18px;background:var(--paper);border:1px solid var(--rule);border-radius:12px;font-size:15px}
+dl.glossary dt{font-weight:600}
+dl.glossary dd{margin:0;color:var(--soft)}
+ol.flow{list-style:none;counter-reset:f;padding:0;margin:18px 0 22px;display:grid;gap:8px}
+ol.flow li{counter-increment:f;position:relative;margin:0;padding:10px 14px 10px 50px;background:var(--paper);border:1px solid var(--rule);border-radius:10px}
+ol.flow li::before{content:counter(f);position:absolute;left:12px;top:9px;width:26px;height:26px;border-radius:50%;background:var(--accent-wash);color:var(--accent-ink);font:600 13px/26px var(--sans);text-align:center}
+.checks{margin:46px 0 0;padding:20px 22px 12px;border:1px solid var(--rule);border-radius:14px;background:var(--paper)}
+.checks>h4{margin:0 0 10px;font-family:var(--serif);font-size:20px}
+details.check{border-top:1px solid var(--rule);padding:10px 0}
+details.check summary{cursor:pointer;font-weight:500;list-style:none;padding-left:24px;position:relative}
+details.check summary::before{content:"+";position:absolute;left:2px;color:var(--accent);font-weight:600}
+details.check[open] summary::before{content:"−"}
+details.check p{margin:8px 0 4px 24px;color:var(--soft)}
+.sources{font-size:13.5px;color:var(--mute);margin-top:18px}
+.no-match{display:none;color:var(--mute);margin:40px 0}
+footer{margin-top:90px;padding-top:22px;border-top:1px solid var(--rule);color:var(--mute);font-size:13.5px}
+mark{background:var(--accent-wash);color:inherit;border-radius:3px}
+@media (max-width:900px){
+  .layout{grid-template-columns:1fr}
+  .side{position:fixed;inset:0 auto 0 0;width:min(320px,88vw);z-index:20;background:var(--bg);transform:translateX(-102%);transition:transform .2s;padding-top:calc(28px + env(safe-area-inset-top,0px));padding-left:max(24px,env(safe-area-inset-left,0px));box-shadow:0 0 40px rgba(0,0,0,.2)}
+  body.menu .side{transform:none}
+  .menu-btn{display:inline-flex;position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:21;box-shadow:0 4px 18px rgba(0,0,0,.15)}
+  main{padding-block:32px 100px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  dl.glossary{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.side{transition:none}}
+@media print{.side,.menu-btn{display:none}.layout{display:block}main{max-width:none}details.check p{display:block}}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside class="side" aria-label="Índice">
+  <p class="brand">Teoría CCDVF</p>
+  <p class="brand-sub">Claude Certified Developer – Foundations · guía v1.1</p>
+  <input class="search" id="q" type="search" placeholder="Buscar en la teoría…" aria-label="Buscar">
+  <ul class="toc" id="toc"></ul>
+  <div class="side-foot"><button class="btn" id="theme" type="button">Tema</button><button class="btn" id="openall" type="button">Abrir respuestas</button></div>
+</aside>
+<main>
+  <header class="hero">
+    <h1>Toda la teoría para construir con Claude, desde cero</h1>
+    <p>La teoría completa de los 8 dominios del examen, en el orden del roadmap. Está escrita para quien sabe programar en Java pero nunca ha usado una API de modelos de lenguaje.</p>
+    <p>Las fichas de <code>dominios/</code> y las chuletas sirven para repasar; esto es para aprender.</p>
+    <div class="how">
+      <div><b>1 · Lee el dominio</b>Antes de su lab, en el orden del roadmap.</div>
+      <div><b>2 · Haz el lab Java</b>Cada sección te dice cuál.</div>
+      <div><b>3 · Autoevaluación</b>Al final de cada dominio, sin mirar.</div>
+      <div><b>4 · Preguntas</b>El rango del banco que indica el roadmap.</div>
+    </div>
+  </header>
+  <!--CONTENIDO-->
+  <p class="no-match" id="nomatch">Nada coincide con la búsqueda.</p>
+  <footer>
+    Guía de estudio personal y no oficial, sin afiliación con Anthropic. Está redactada a partir del kit (<code>dominios/</code>, <code>chuletas/</code>, <code>fuentes/guia-examen-es.md</code>), con datos comprobados el 11-dic-2026. Si algo no coincide con la guía oficial v1.1 o con la documentación, mandan estas.
+  </footer>
+</main>
+</div>
+<button class="btn menu-btn" id="menu" type="button" aria-label="Abrir índice">Índice</button>
+<script>
+(()=>{
+const toc=document.getElementById('toc'), root=document.documentElement;
+const TR={1:['Tramo 1 · Fundamentos de la API','var(--t1)'],2:['Tramo 2 · Agentes, tools y coste','var(--t2)'],3:['Tramo 3 · Prompting, contexto y eval','var(--t3)'],4:['Tramo 4 · Claude Code y seguridad','var(--t4)']};
+let last=null; const links=[];
+document.querySelectorAll('section.domain').forEach(sec=>{
+  const t=sec.dataset.tramo;
+  if(t!==last){last=t;const li=document.createElement('li');li.className='tramo';li.innerHTML=`<i style="background:${TR[t][1]}"></i>${TR[t][0]}`;toc.appendChild(li);
+    const band=document.createElement('div');band.className='tramo-band';band.style.setProperty('--c',TR[t][1]);band.innerHTML=`<span>Tramo ${t}</span><strong>${TR[t][0].split(' · ')[1]}</strong>`;sec.before(band);}
+  const h2=sec.querySelector('h2');const li=document.createElement('li');
+  li.innerHTML=`<a class="d" href="#${sec.id}">${h2.textContent}</a>`;toc.appendChild(li);links.push([sec,li.firstChild]);
+  sec.querySelectorAll('h3[id]').forEach(h=>{const l=document.createElement('li');l.innerHTML=`<a class="s" href="#${h.id}">${h.textContent}</a>`;l.dataset.dom=sec.id;toc.appendChild(l);links.push([h,l.firstChild]);});
+});
+const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(([,a])=>a.classList.remove('on'));const m=links.find(([el])=>el===e.target);if(m)m[1].classList.add('on');}})},{rootMargin:'0px 0px -75% 0px'});
+links.forEach(([el])=>io.observe(el));
+toc.addEventListener('click',e=>{if(e.target.tagName==='A')document.body.classList.remove('menu')});
+document.getElementById('menu').onclick=()=>document.body.classList.toggle('menu');
+const th=document.getElementById('theme');
+try{const s=localStorage.getItem('ccdvf-teoria-theme');if(s)root.dataset.theme=s}catch(e){}
+th.onclick=()=>{const dark=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;root.dataset.theme=dark?'light':'dark';try{localStorage.setItem('ccdvf-teoria-theme',root.dataset.theme)}catch(e){}};
+let open=false;document.getElementById('openall').onclick=e=>{open=!open;document.querySelectorAll('details.check').forEach(d=>d.open=open);e.target.textContent=open?'Cerrar respuestas':'Abrir respuestas'};
+// búsqueda: filtra bloques de nivel h3
+const q=document.getElementById('q');
+const blocks=[];document.querySelectorAll('section.domain').forEach(sec=>{let cur=null;[...sec.children].forEach(ch=>{if(ch.tagName==='H3'||ch.classList.contains('domain-head')||ch.classList.contains('checks')){cur={els:[ch],sec};blocks.push(cur)}else if(cur)cur.els.push(ch)})});
+q.addEventListener('input',()=>{const v=q.value.trim().toLowerCase();let any=false;
+  document.querySelectorAll('section.domain').forEach(s=>s.dataset.hit='');
+  blocks.forEach(b=>{const hit=!v||b.els.some(e=>e.textContent.toLowerCase().includes(v));b.els.forEach(e=>e.style.display=hit?'':'none');if(hit){any=true;b.sec.dataset.hit='1'}});
+  document.querySelectorAll('section.domain').forEach(s=>{s.style.display=(!v||s.dataset.hit)?'':'none'});
+  document.querySelectorAll('.tramo-band').forEach(b=>b.style.display=v?'none':'');
+  document.getElementById('nomatch').style.display=any?'none':'block';});
+})();
+</script>
+</body>
+</html>

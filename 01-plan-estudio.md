@@ -1,5 +1,7 @@
 # Plan de estudio · del 12 al 30 de diciembre (≈ 45 h)
 
+> **Teoría desde cero:** [`teoria/teoria.html`](teoria/teoria.html) (cada tarea del [roadmap](roadmap.html) enlaza sus secciones). **Labs:** los de Java (`labs/java`). **Seguimiento:** `ESTADO.md`.
+
 Examen el **miércoles 30 de diciembre**. Hay 17 días de estudio (del sábado 12 al lunes 28) y el martes 29 queda para repasar.
 Sale a unas **2,6 h al día** de media. El reparto por días de abajo deja menos carga el 25 y el 28.
 Las fechas de los tramos son las mismas que calcula el [roadmap](https://claude.ai/artifact/E4NKtFjvDb8H4kRBiTHSZs) (`roadmap.html`).

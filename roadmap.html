@@ -51,6 +51,7 @@ li input{appearance:none;margin:0;width:38px;height:38px;border-radius:50%;borde
 li input:checked{background:var(--c);box-shadow:inset 0 0 0 4px var(--bg)}
 li label{color:var(--ink);font-size:16px;font-weight:600;cursor:pointer;padding-top:6px}
 li .d{display:block;font-weight:400;color:var(--soft);font-size:14px;margin-top:2px}
+li .d a{color:var(--ink);text-decoration-color:var(--c);text-underline-offset:3px}
 li code{font-size:13px;background:var(--card);padding:1px 5px;border-radius:5px}
 li .h{font-size:14px;color:var(--soft);padding-top:8px;white-space:nowrap}
 li.done label{text-decoration:line-through;text-decoration-thickness:2px;text-decoration-color:var(--c)}
@@ -78,7 +79,7 @@ li.done label{text-decoration:line-through;text-decoration-thickness:2px;text-de
   <div class="top">
     <div>
       <h1>Roadmap CCDV-F</h1>
-      <p class="lead">Cuatro tramos repartidos entre el día de inicio y la víspera del examen, unas 45 horas. Marca cada estación al terminarla; el avance se guarda en este navegador. Todo lo que se cita está en la carpeta <code>ccdv-f-prep/</code>.</p>
+      <p class="lead">Cuatro tramos repartidos entre el día de inicio y la víspera del examen, unas 45 horas. Marca cada estación al terminarla; el avance se guarda en este navegador. Todo lo que se cita está en la carpeta <code>ccdv-f-prep/</code>. La teoría de cada tarea está en <a href="teoria/teoria.html" style="color:inherit">teoria/teoria.html</a> y los labs son los de Java.</p>
     </div>
     <div class="pct" id="pct">0%<small id="hrs">0 de 45 h</small></div>
   </div>
@@ -126,40 +127,40 @@ li.done label{text-decoration:line-through;text-decoration-thickness:2px;text-de
 {
 const W=[
  {id:'w1',c:'var(--r)',t:'Tramo 1 · Fundamentos de la API',gate:'Pasa al tramo 2 si aciertas al menos 17 de 22 en Q019–Q040 y explicas sin mirar el orden de eventos SSE y qué errores no se reintentan.',
-  k:[['w1-1','Leer la guía oficial: dominios y preguntas de muestra','<code>fuentes/guia-examen-es.md</code> (en español) §5 y §7',.5],
-     ['w1-2','Preparar el entorno','venv con <code>labs/python/requirements.txt</code>, clave de un workspace de desarrollo con límite de gasto, importar <code>flashcards.csv</code> en Anki',.5],
-     ['w1-3','D2 · Applications and Integration: teoría','<code>dominios/d2-applications-integration.md</code> + <code>chuletas/api-parametros.md</code>',2],
-     ['w1-4','Lab 01 · llamada básica y streaming','<code>labs/python/01_basico_streaming</code> con sus retos (o <code>Lab01BasicoStreaming</code> en Java)',1.5],
-     ['w1-5','Lab 05 · Batch API','<code>labs/python/05_batch</code>: crear, sondear y emparejar por <code>custom_id</code>',1],
-     ['w1-6','Docs clave de D2','Streaming, errores y rate limits (📖 en <code>enlaces.md</code>)',1],
-     ['w1-7','Preguntas D2','Q019–Q040 en <code>preguntas/banco-preguntas.md</code> + autoevaluación del dominio',1.5],
-     ['w1-8','D5 · modelos, precios, effort y thinking','<code>chuletas/modelos-y-precios.md</code> y primera mitad de <code>dominios/d5…</code>',2]]},
+  k:[['w1-1','Leer la guía oficial: dominios y preguntas de muestra','<code>fuentes/guia-examen-es.md</code> §5 y §7',0.5],
+     ['w1-2','Preparar el entorno','JDK 21 + Maven (los labs Java compilan), clave de un workspace de desarrollo con límite de gasto, importar <code>flashcards/flashcards.csv</code> en Anki',0.5],
+     ['w1-3','Teoría D2 (1): petición, respuesta y streaming','<a href="teoria/teoria.html#d2">D2 §1–7</a>: la llamada, tokens, API sin estado, <code>stop_reason</code>, streaming, errores y rate limits',2],
+     ['w1-4','Lab 01 · llamada básica y streaming','<code>mvn -q compile exec:java -Dexec.mainClass=dev.ccdvf.Lab01BasicoStreaming</code> + retos del README. Repasa <a href="teoria/teoria.html#d2-respuesta">D2 §4</a> y <a href="teoria/teoria.html#d2-streaming">§5</a>',1.5],
+     ['w1-5','Lab 05 · Batch API','<code>mvn -q compile exec:java -Dexec.mainClass=dev.ccdvf.Lab05Batch</code>: crear, sondear y emparejar por <code>custom_id</code>. Repasa <a href="teoria/teoria.html#d2-batch">D2 §8</a>',1],
+     ['w1-6','Teoría D2 (2): batch, Files, configuración y frontera','<a href="teoria/teoria.html#d2-batch">D2 §8–13</a> y los 📖 de streaming y errores en <code>enlaces.md</code>',1],
+     ['w1-7','Preguntas D2','Q019–Q040 en <code>preguntas/banco-preguntas.md</code> + autoevaluación al final de <a href="teoria/teoria.html#d2">D2</a>',1.5],
+     ['w1-8','Teoría D5 (1): modelos, effort y coste','<a href="teoria/teoria.html#d5">D5 §1–8</a>: tokens, ventana, modelos y precios, effort, thinking, elegir modelo y diagnosticar coste',2]]},
  {id:'w2',c:'var(--b)',t:'Tramo 2 · Agentes, tools y coste',gate:'Pasa al tramo 3 si sabes elegir workflow, agente, Agent SDK o Managed Agents en un escenario y colocar breakpoints de caché en capas.',
-  k:[['w2-1','D1 · Agents and Workflows: teoría','<code>dominios/d1-agents-workflows.md</code> + <em>Building effective agents</em> entero',2],
-     ['w2-2','Lab 02 · bucle completo de tool use','<code>labs/python/02_tool_use_bucle</code>: errores con <code>is_error</code>, límite de iteraciones',1.5],
-     ['w2-3','Lab 09 · Agent SDK con hooks','<code>labs/python/09_agent_sdk_hook</code> (necesita la CLI de Claude Code)',1.5],
-     ['w2-4','Preguntas D1','Q001–Q018',1],
-     ['w2-5','D8 · Tools and MCP: teoría','<code>dominios/d8-tools-mcp.md</code> + <code>chuletas/tool-use-mcp.md</code>; cambios de MCP 2026-07-28',1.5],
-     ['w2-6','Lab 06 · servidor MCP en Claude Code','<code>labs/python/06_mcp_server</code> con <code>claude mcp add</code>',1],
-     ['w2-7','Preguntas D8','Q122–Q136',1],
-     ['w2-8','D5 · prompt caching y Lab 04','<code>chuletas/prompt-caching-batch.md</code> + los 5 retos de <code>04_prompt_caching</code>',1.5],
-     ['w2-9','Preguntas D5','Q074–Q089',1]]},
+  k:[['w2-1','Teoría D1: tool use, patrones y Agent SDK','<a href="teoria/teoria.html#d1">D1 §1–9</a> (empieza por tool use desde cero) + <em>Building effective agents</em>',2],
+     ['w2-2','Lab 02 · bucle completo de tool use','<code>mvn -q compile exec:java -Dexec.mainClass=dev.ccdvf.Lab02ToolUse -Dexec.args="Soy Juan, ¿dónde está mi pedido?"</code>: <code>is_error</code> y límite de iteraciones. Repasa <a href="teoria/teoria.html#d1-tool-use-desde-cero">D1 §1</a>',1.5],
+     ['w2-3','Lab 09 · agente con hooks','<code>mvn -q compile exec:java -Dexec.mainClass=dev.ccdvf.Lab09AgenteCli</code> (necesita la CLI <code>claude</code>). Repasa <a href="teoria/teoria.html#d1-donde-corre">D1 §6–7</a>',1.5],
+     ['w2-4','Preguntas D1','Q001–Q018 + autoevaluación de <a href="teoria/teoria.html#d1">D1</a>',1],
+     ['w2-5','Teoría D8: tools y MCP','<a href="teoria/teoria.html#d8">D8 §1–12</a>: diseño de tools, MCP desde cero y cambios de 2026-07-28',1.5],
+     ['w2-6','Lab 06 · servidor MCP en Claude Code','<code>mvn -q package</code> + <code>claude mcp add inventario -- java -cp …/ccdvf-labs.jar dev.ccdvf.Lab06McpServer</code>. Repasa <a href="teoria/teoria.html#d8-mcp-integrar">D8 §10</a>',1],
+     ['w2-7','Preguntas D8','Q122–Q136 + autoevaluación de <a href="teoria/teoria.html#d8">D8</a>',1],
+     ['w2-8','Teoría D5 (2): prompt caching + Lab 04','<a href="teoria/teoria.html#d5-caching">D5 §9–14</a> y <code>mvn -q compile exec:java -Dexec.mainClass=dev.ccdvf.Lab04PromptCaching</code> con sus 5 retos',1.5],
+     ['w2-9','Preguntas D5','Q074–Q089 + autoevaluación de <a href="teoria/teoria.html#d5">D5</a>',1]]},
  {id:'w3',c:'var(--a)',t:'Tramo 3 · Prompting, contexto y evaluación',gate:'Pasa al tramo 4 si sabes calibrar un LLM-judge paso a paso y distinguir un fallo de integración de uno del modelo leyendo una traza.',
-  k:[['w3-1','D6 · Prompt and Context Engineering: teoría','<code>dominios/d6…</code> + <em>prompting best practices</em> y <em>citations</em>',2],
-     ['w3-2','Lab 03 · salida estructurada','<code>labs/python/03_salida_estructurada</code>: <code>messages.parse</code> + validación de negocio',1.5],
-     ['w3-3','Preguntas D6','Q090–Q106',2],
-     ['w3-4','D4 · Eval, Testing, and Debugging: teoría','<code>dominios/d4…</code> + <em>develop tests</em> (el dominio que más sube)',2],
-     ['w3-5','Lab 07 · eval con juez calibrado','<code>labs/python/07_eval_simple</code>, incluido etiquetar 10 respuestas a mano',2.5],
-     ['w3-6','Preguntas D4','Q057–Q073',1]]},
+  k:[['w3-1','Teoría D6: prompting y contexto','<a href="teoria/teoria.html#d6">D6 §1–13</a>: instrucciones, few-shot, salida estructurada, citas, RAG y sesiones largas',2],
+     ['w3-2','Lab 03 · salida estructurada','<code>mvn -q compile exec:java -Dexec.mainClass=dev.ccdvf.Lab03SalidaEstructurada</code>. Repasa <a href="teoria/teoria.html#d6-salida-estructurada">D6 §7–8</a>',1.5],
+     ['w3-3','Preguntas D6','Q090–Q106 + autoevaluación de <a href="teoria/teoria.html#d6">D6</a>',2],
+     ['w3-4','Teoría D4: eval, testing y debugging','<a href="teoria/teoria.html#d4">D4 §1–10</a> (el dominio que más sube)',2],
+     ['w3-5','Lab 07 · eval con juez calibrado','<code>mvn -q compile exec:java -Dexec.mainClass=dev.ccdvf.Lab07Eval -Dexec.args=1</code>, incluido etiquetar 10 respuestas a mano. Repasa <a href="teoria/teoria.html#d4-calibrar-juez">D4 §5</a>',2.5],
+     ['w3-6','Preguntas D4','Q057–Q073 + autoevaluación de <a href="teoria/teoria.html#d4">D4</a>',1]]},
  {id:'w4',c:'var(--g)',t:'Tramo 4 · Claude Code, seguridad y simulacros',gate:'Listo para presentarte con dos simulacros por encima del 80 % y ningún dominio por debajo del 60 %.',
-  k:[['w4-1','D3 · Claude Code: teoría','<code>dominios/d3-claude-code.md</code> + <code>chuletas/claude-code.md</code>',1.5],
-     ['w4-2','Lab 08 · hook en una sesión real','<code>labs/python/08_hook_claude_code</code>: <code>test_hook.py</code> y luego dentro de <code>claude</code>',1],
-     ['w4-3','Práctica libre en Claude Code','Crear una skill, un subagente, una rule con <code>paths</code> y un <code>claude -p --json-schema</code>',1.5],
-     ['w4-4','Preguntas D3','Q041–Q056',1],
-     ['w4-5','D7 · Security and Safety: teoría','<code>dominios/d7-security-safety.md</code> + página de jailbreaks y prompt injection',1.5],
-     ['w4-6','Preguntas D7','Q107–Q121',1.5],
+  k:[['w4-1','Teoría D3: Claude Code','<a href="teoria/teoria.html#d3">D3 §1–13</a>: CLAUDE.md, settings, permisos, headless y extensiones',1.5],
+     ['w4-2','Lab 08 · hook en una sesión real','<code>mvn -q compile exec:java -Dexec.mainClass=dev.ccdvf.Lab08TestHook</code> y luego <code>labs/java/lab08-hook</code> dentro de <code>claude</code>. Repasa <a href="teoria/teoria.html#d3-hooks">D3 §10</a>',1],
+     ['w4-3','Práctica libre en Claude Code','Crear una skill, un subagente, una rule con <code>paths</code> y un <code>claude -p --json-schema</code>. Guía: <a href="teoria/teoria.html#d3-decision">D3 §13</a>',1.5],
+     ['w4-4','Preguntas D3','Q041–Q056 + autoevaluación de <a href="teoria/teoria.html#d3">D3</a>',1],
+     ['w4-5','Teoría D7: seguridad','<a href="teoria/teoria.html#d7">D7 §1–14</a>: prompt injection, guardarraíles deterministas, mínimo privilegio y claves',1.5],
+     ['w4-6','Preguntas D7','Q107–Q121 + autoevaluación de <a href="teoria/teoria.html#d7">D7</a>',1.5],
      ['w4-7','Simulacro 1, cronometrado','<code>preguntas/simulacro-1.md</code> en 100 min; corrige y apunta fallos por dominio',2],
-     ['w4-8','Repaso dirigido','<em>Trampas frecuentes</em> de los dominios con más fallos',1],
+     ['w4-8','Repaso dirigido','Secciones de trampas y decisiones de la <a href="teoria/teoria.html#d2">teoría</a> en los dominios con más fallos',1],
      ['w4-9','Simulacro 2','<code>python preguntas/simulacro.py 2</code>',1]]}
 ];
 const KEY='ccdvf-roadmap-v1';
